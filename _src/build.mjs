@@ -23,7 +23,9 @@ const js = fs.readdirSync(root + '/src/js').filter((f) => f.endsWith('.js')).sor
 const tpl = fs.readFileSync(root + '/src/index.html', 'utf8');
 const VERSION = process.argv[2] || '1';
 const pwa = '<link rel="icon" href="icon-192.png">\n<link rel="manifest" href="manifest.webmanifest">\n<link rel="apple-touch-icon" href="icon-180.png">\n<meta name="apple-mobile-web-app-capable" content="yes">\n<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">\n<meta name="apple-mobile-web-app-title" content="הטראק">';
-const make = (p) => tpl.replace('<!--PWA-->', p).replace('/*CSS*/', () => css).replace('/*JS*/', () => "'use strict';\nconst APP_VERSION = '" + VERSION + "';\n" + js);
+// the cloud database (see src/cloud.json and src/js/45-cloud.js). CLOUD_URL in the environment wins.
+const CLOUD = process.env.CLOUD_URL != null ? process.env.CLOUD_URL : (fs.existsSync(root + '/src/cloud.json') ? JSON.parse(fs.readFileSync(root + '/src/cloud.json', 'utf8')).url || '' : '');
+const make = (p) => tpl.replace('<!--PWA-->', p).replace('/*CSS*/', () => css).replace('/*JS*/', () => "'use strict';\nconst APP_VERSION = '" + VERSION + "';\nconst BUILD_CLOUD = " + JSON.stringify(CLOUD) + ";\n" + js);
 for (const d of ['site', 'preview']) fs.mkdirSync(root + '/dist/' + d, { recursive: true });
 fs.writeFileSync(root + '/dist/site/index.html', make(pwa));
 fs.writeFileSync(root + '/dist/preview/index.html', make('<link rel="icon" href="data:,">'));
@@ -39,7 +41,7 @@ const C = 'chen-house-${VERSION}';
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(C).then((c) => c.addAll(['./', 'drums.js', 'bp.js', 'bp-model.js', 'tf.es2017.min.js', 'manifest.webmanifest', 'icon-192.png']).catch(() => {}))); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== C).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET') return;
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(caches.open(C).then(async (c) => {
     const hit = await c.match(e.request);
     const net = fetch(e.request).then((r) => { if (r && r.ok) c.put(e.request, r.clone()); return r; }).catch(() => hit);

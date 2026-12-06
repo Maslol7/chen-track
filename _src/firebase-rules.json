@@ -1,0 +1,10 @@
+{
+  "rules": {
+    "chen-house": {
+      "$code": {
+        ".read": "$code.length >= 20",
+        ".write": "$code.length >= 20"
+      }
+    }
+  }
+}

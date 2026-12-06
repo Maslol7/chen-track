@@ -10,6 +10,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await p.waitForSelector('.part');
   console.log("fileName:", await p.evaluate(() => fileName("mid")));
   await p.click('[data-tab="song"]');
+  await p.click('[data-a="more"][data-k="midi"]');
   const [d] = await Promise.all([p.waitForEvent('download'), p.click('[data-a="expMidi"]')]);
   console.log('suggested:', d.suggestedFilename());
   // timing accuracy of the scheduler: measure kick times against the grid

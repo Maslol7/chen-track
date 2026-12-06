@@ -123,7 +123,8 @@ async function expWav() {
     const blob = new Blob([AU.wav(out.ch, out.sr)], { type: 'audio/wav' });
     S.exp = { ready: { blob, url: URL.createObjectURL(blob), name: fileName('wav'), mb: Math.max(1, Math.round(blob.size / 1048576)) } };
     PJ.exported = (PJ.exported || 0) + 1; save();
-  } catch (e) { S.exp = null; toast('הכנת הקובץ נכשלה. נסי שיר קצר יותר.'); }
+    track('exp', { mb: S.exp.ready.mb, sec: Math.round(out.ch[0].length / out.sr) });
+  } catch (e) { S.exp = null; track('expErr', { m: String(e && e.message).slice(0, 120) }); toast('הכנת הקובץ נכשלה. נסי שיר קצר יותר.'); }
   render();
 }
 async function shareFile() {

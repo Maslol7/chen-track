@@ -48,7 +48,7 @@ function render() {
   else if (S.lesson) { sc.hidden = false; $('#screenIn').innerHTML = vLesson(S.lesson); }
   else { sc.hidden = true; $('#screenIn').innerHTML = ''; }
   document.body.style.overflow = sc.hidden ? '' : 'hidden';
-  $('#modal').innerHTML = S.modal === 'settings' ? vSettings() : '';
+  $('#modal').innerHTML = S.modal === 'settings' ? vSettings() : S.modal === 'fb' ? vFeedback() : '';
   $('#modal').hidden = !S.modal;
   renderNoteBar();
   drawAll();
@@ -107,7 +107,7 @@ function vPath() {
   return h;
 }
 function vParts() {
-  let h = vPath();
+  let h = vCloudAsk() + vPath();
   for (const p of PJ.parts) {
     const playable = hasNotes(p) || p.takes.length;
     h += '<div class="card part tap" data-a="open" data-id="' + p.id + '"><div class="row sp"><span class="name">' + esc(p.name) + '</span><span class="row wrap" style="gap:6px;justify-content:flex-end">' + partStatus(p) + '</span></div>';
@@ -153,7 +153,8 @@ function vSettings() {
     '<div><div class="lab">BPM (מהירות). האוס נמצא בדרך כלל בין 120 ל-128.</div><div class="stepper"><button class="ib sm" data-a="bpm" data-d="-1" aria-label="פחות">' + ic('left') + '</button><b id="bpmVal">' + PJ.bpm + '</b><button class="ib sm" data-a="bpm" data-d="1" aria-label="יותר">' + ic('right') + '</button></div></div>' +
     '<div><div class="lab">דדליין</div><input type="date" id="setDl" data-c="setDl" value="' + esc(PJ.deadline) + '"></div>' +
     (stageOK(4) ? '' : '<div><button class="btn sm" data-a="allTools">להציג את כל הכלים עכשיו</button><p class="sub" style="margin-top:6px">הכלים נפתחים שלב אחרי שלב. אפשר לדלג ולפתוח את כולם.</p></div>') +
-    '<p class="sub">' + (DB.ok() ? 'הכול נשמר במכשיר הזה בלבד. גיבוי שומר את השיר וההקלטות כקובץ.' : 'השמירה לא פעילה בדפדפן הזה.') + '</p>' +
+    vCloud() +
+    '<p class="sub">' + (DB.ok() ? (cloudOn() ? 'הכול נשמר במכשיר, ועותק בענן. ' : 'הכול נשמר במכשיר הזה. ') + 'גיבוי לקובץ שומר את השיר וההקלטות כקובץ אחד.' : 'השמירה לא פעילה בדפדפן הזה.') + '</p>' +
     (PREVIEW ? '' : '<div class="row wrap"><button class="btn sm" data-a="backup">' + ic('dl') + 'גיבוי לקובץ</button><label class="btn sm">' + ic('file') + 'שחזור מגיבוי<input type="file" accept=".json,application/json" data-c="restore" hidden></label></div>') +
     '<button class="btn sm" data-a="reset" style="color:var(--bad);border-color:var(--bad)">' + (S.del === 'reset' ? 'בטוח? הכול יימחק. לחיצה נוספת מאשרת' : 'להתחיל שיר חדש מאפס') + '</button></div>';
 }

@@ -110,6 +110,7 @@ const ACT = {
     if (!p || !p.chosen || S.busy) return;
     AE.stop();
     S.busy = { id: p.id, p: 0, stage: 'load' }; S.sel = null; render();
+    const t0 = Date.now();
     try {
       await transcribe(p, (v, stage) => {
         if (!S.busy) return;
@@ -119,9 +120,12 @@ const ACT = {
         if (m) m.textContent = stage === 'load' ? 'טוען את מזהה התווים…' : 'מזהה תווים… ' + Math.round(v * 100) + '%';
       });
       S.fitOK = false; S.undo = []; S.layer = 'notes'; p.bass.custom = null;
+      const n = p.notes;
+      track('tr', { p: p.id, take: p.chosen, ms: Date.now() - t0, raw: n.raw.length, n: n.list.length, bpm: n.fit && n.fit.bpm, conf: n.fit && +(+n.fit.conf).toFixed(2), bars: n.bars });
       toast(p.notes.list.length ? 'התווים מוכנים. עכשיו אפשר לשמוע אותם בהאוס.' : 'לא זוהו תווים. נסי להעלות את "כמה תווים".', 3600);
     } catch (err) {
       console.error(err);
+      track('trErr', { p: p.id, ms: Date.now() - t0, m: String(err && err.message).slice(0, 160) });
       toast(err && err.message === 'load' ? 'מזהה התווים לא נטען. בדקי את החיבור לרשת ונסי שוב.' : 'הזיהוי נכשל. נסי טייק קצר יותר.', 4000);
     }
     S.busy = null; save(); render();
@@ -207,8 +211,40 @@ const ACT = {
     render(); $('#screen').scrollTop = 0;
   },
   task(el) { const id = el.dataset.id; PJ.plan[id] = !PJ.plan[id]; save(); render(); },
+
+  cloudYes() {
+    CL.st.on = true; if (!CL.st.code) CL.st.code = newCode(); stSave();
+    CL.ver++; track('cloudOn', { v: APP_VERSION }); cloudSync();
+    render(); toast('הגיבוי בענן פעיל');
+  },
+  cloudNo() { CL.st.on = false; stSave(); render(); },
+  cloudOff() { track('cloudOff'); cloudSync().then(() => { CL.st.on = false; stSave(); render(); }); toast('הגיבוי בענן כבוי'); },
+  async cloudNow() { toast('מגבה…'); await cloudSync(); toast(CL.st.err ? 'הגיבוי לא הצליח. בדקי את החיבור לרשת.' : 'גובה', 2200); },
+  clRestore() { S.clRestore = !S.clRestore; render(); },
+  async cloudRestore(el, e, prev) {
+    if (cleanCode(S.clCode).length < 20) { toast('צריך את כל הקוד (24 תווים)'); return; }
+    if (prev !== 'clr') { S.del = 'clr'; render(); return; }
+    toast('משחזר מהענן…', 20000);
+    try {
+      const pj = await cloudRestore(S.clCode);
+      AE.stop(); PJ = migrate(pj); AE.setMix(PJ.mix); CL.sentVer = CL.ver; save();
+      S.modal = null; S.part = null; S.clRestore = false; S.clCode = ''; S.tab = 'parts'; render();
+      track('restore', { takes: Object.keys(CL.st.sent).length });
+      toast('השיר שוחזר מהענן');
+    } catch (err) {
+      toast(err.message === 'empty' ? 'לא נמצא שיר עם הקוד הזה' : 'השחזור נכשל. בדקי את הקוד ואת החיבור לרשת.', 4000);
+    }
+  },
+  fbOpen() { S.modal = 'fb'; render(); const t = $('#fbText'); if (t) t.focus(); },
+  fbSend() {
+    const t = ($('#fbText') || {}).value;
+    if (!t || !t.trim()) { toast('כתבי כמה מילים על מה שקרה'); return; }
+    track('msg', { text: t.trim().slice(0, 2000), ctx: fbContext() });
+    cloudSync(); S.modal = null; render(); toast('נשלח. תודה!');
+  },
 };
 const INP = {
+  clCode(el) { S.clCode = el.value; },
   cut(el) { const p = curPart(); p.mix.cut = +el.value; const L = AE.live(); if (L && isPlaying('part', p.id)) L.man.cut = cutHz(p.mix.cut); },
   lcut(el) { S.ld.cut = +el.value; const L = AE.live(); if (L && S.play && S.play.kind === 'lesson') L.man.cut = cutHz(S.ld.cut); },
   vol(el) { const p = curPart(); p.vol = +el.value; refreshLive(); },
@@ -222,8 +258,9 @@ const CHG = {
     const f = el.files && el.files[0], p = curPart();
     if (!f || !p) return;
     toast('קורא את הקובץ…');
+    track('file', { type: f.type, kb: Math.round(f.size / 1024) });
     try { const a = await AU.decodeFile(f); const t = await addTake(p, a.pcm, a.sr); if (t) toast('טייק ' + t.n + ' נשמר'); }
-    catch (e) { toast('לא הצלחתי לקרוא את הקובץ. נסי קובץ m4a, mp3 או wav.', 4000); }
+    catch (e) { track('fileErr', { type: f.type, m: String(e && e.message).slice(0, 120) }); toast('לא הצלחתי לקרוא את הקובץ. נסי קובץ m4a, mp3 או wav.', 4000); }
     render();
   },
   sens(el) { const v = +el.value; fitChange(curPart(), (n) => { n.sens = v; }); },
@@ -237,6 +274,7 @@ async function init() {
   await DB.open();
   PJ = migrate((await DB.get('kv', 'project')) || defaultProject());
   AE.setMix(PJ.mix);
+  await cloudInit();
   stageCheck();
   render();
   document.addEventListener('click', (e) => {
@@ -246,11 +284,17 @@ async function init() {
     const fn = ACT[el.dataset.a];
     if (!fn) return;
     const prev = S.del; S.del = null;
+    trackAct(el);
     fn(el, e, prev);
     if (prev && !S.del) render(); // a pending delete was cancelled by another action
   });
-  document.addEventListener('input', (e) => { const el = e.target.closest('[data-i]'); if (el && INP[el.dataset.i]) INP[el.dataset.i](el, e); });
-  document.addEventListener('change', (e) => { const el = e.target.closest('[data-c]'); if (el && CHG[el.dataset.c]) CHG[el.dataset.c](el, e); });
+  document.addEventListener('input', (e) => { const el = e.target.closest('[data-i]'); if (el && INP[el.dataset.i]) { INP[el.dataset.i](el, e); if (el.dataset.i !== 'clCode') trackInput(el.dataset.i, el); } });
+  document.addEventListener('change', (e) => {
+    const el = e.target.closest('[data-c]');
+    if (!el || !CHG[el.dataset.c]) return;
+    if (el.type === 'text' || el.type === 'date') track('c', { n: el.dataset.c, v: String(el.value).slice(0, 60) });
+    CHG[el.dataset.c](el, e);
+  });
   // chord buttons and keyboard keys: sound on touch, not on release
   document.addEventListener('pointerdown', surfDown, { passive: false });
   document.addEventListener('pointerup', surfUp);

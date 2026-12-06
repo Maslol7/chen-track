@@ -153,6 +153,7 @@ function vPart(p) {
     }
   }
   h += '</div>';
+  if (cloudOn()) h += '<button class="more" data-a="fbOpen" style="align-self:center">משהו לא עבד כאן? לכתוב</button>';
   return h;
 }
 
@@ -185,6 +186,7 @@ function surfDown(e) {
   const bass = onBass(p), ps = el.dataset.pad != null ? ((S._chords || [])[+el.dataset.pad] || { ps: [] }).ps : [+el.dataset.key];
   const offs = ps.map((m) => AE.noteOn(p.id, p.sound, m + (bass ? 0 : 12 * (p.oct || 0)), 0.85, bass));
   el.classList.add('down');
+  trackHit((el.dataset.pad != null ? 'pad' : 'key') + (S.recLoop ? 'Rec' : ''));
   HELD.set(e.pointerId, { ps, offs, el, at: S.recLoop && isPlaying('part', p.id) ? AE.pos() : null });
 }
 function surfUp(e) {
@@ -234,6 +236,8 @@ async function addTake(part, pcm, sr) {
   part.takes.unshift(take);
   if (part.takes.length === 1) part.chosen = take.id;
   save();
+  track('take', { p: part.id, id: take.id, dur: +take.dur.toFixed(1), sr });
+  cloudSoon(3000);
   return take;
 }
 async function startRec(part) {
@@ -248,6 +252,7 @@ async function startRec(part) {
     S.rec = { part: part.id };
   } catch (e) {
     S.rec = null;
+    track('micErr', { n: e && e.name, m: String(e && e.message).slice(0, 120) });
     S.micErr = e && e.name === 'NotAllowedError' ? 'אין הרשאה למיקרופון. אשרי אותה בהגדרות הדפדפן לאתר הזה ונסי שוב.' : 'לא הצלחתי לפתוח את המיקרופון. אפשר לייבא קובץ הקלטה במקום.';
   }
   render();
@@ -340,6 +345,7 @@ function rollTap(part, e) {
   const list = editList(part);
   let hit = null;
   for (const q of list) if (q.p === pitch && st >= q.b * 4 - 0.25 && st < (q.b + q.l) * 4 + 0.25) hit = q;
+  track('ed', { p: part.id, k: hit ? 'sel' : 'add', pitch, b: hit ? hit.b : clamp(Math.floor(st) / 4, 0, n.bars * 4 - 0.25), bass: bass ? 1 : 0 });
   if (hit) { S.sel = S.sel === hit ? null : hit; S.undo.length = had; }
   else {
     const b = clamp(Math.floor(st) / 4, 0, n.bars * 4 - 0.25);

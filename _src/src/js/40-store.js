@@ -47,6 +47,7 @@ let PJ = null; // the project
 let saveT = 0;
 function save() {
   if (typeof stageCheck === 'function') stageCheck();
+  cloudDirty();
   clearTimeout(saveT);
   // keys that start with _ are working marks, not data
   saveT = setTimeout(() => { try { DB.set('kv', 'project', JSON.parse(JSON.stringify(PJ, (k, v) => (k[0] === '_' ? undefined : v)))); } catch (e) {} }, 250);

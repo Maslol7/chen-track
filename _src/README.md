@@ -19,3 +19,10 @@ A phone web app. Chen records piano takes, selects one, changes it to notes, hea
 - `test/level-test.js`: renders a short song with several mix settings and prints the loudness of each section.
 - `src/drums/`: the sampled drum kit (CC0, source and changes in its README). The build writes it to `drums.js`.
 - `src/bp/`: wrapper for the Spotify basic-pitch model. TensorFlow.js stays a separate script.
+
+## Cloud backup and record of use (from version 5)
+- `src/cloud.json` holds the Firebase Realtime Database URL. Empty: no cloud. The preview never uses it.
+- `src/js/45-cloud.js`: nothing is sent until she says yes. One folder per phone, `chen-house/<code>`. The code is in settings.
+- `firebase-rules.json`: the database rules (read and write only under a code of 20 characters or more).
+- `node tools/cloud.mjs pull <database URL> <code> <folder>`, then `node tools/cloud.mjs report <folder>`: her recordings as WAV files, the song, and a report of use and of her edits against the note detection.
+- `test/rtdb-mock.js` is a local stand-in for the database; `test/cloud-test.js` uses it.
