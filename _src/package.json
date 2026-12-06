@@ -1,0 +1,17 @@
+{
+  "name": "chen-house-track",
+  "version": "1.0.0",
+  "description": "House track sketchbook for Chen",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "sh test/run.sh"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@spotify/basic-pitch": "^1.0.1",
+    "esbuild": "^0.28.2"
+  },
+  "private": true
+}
