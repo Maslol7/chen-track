@@ -23,6 +23,7 @@ const ok = (name, cond, extra) => { if (!cond) fails++; console.log((cond ? 'ok 
 
   await p.goto('http://localhost:8766/dist/site/index.html');
   await p.waitForSelector('.part'); await sleep(700);
+  ok('tests never touch the real database', (await ev(() => CLOUD_URL)) === '' && (await ev(() => CL.st.on)) === null);
   await shot('v2-01-home');
   ok('starts at stage 1', (await ev(() => PJ.stage)) === 1);
   await p.click('[data-a="playPartHome"]'); await sleep(1200);

@@ -22,7 +22,7 @@ A phone web app. Chen records piano takes, selects one, changes it to notes, hea
 
 ## Cloud backup and record of use (from version 5)
 - `src/cloud.json` holds the Firebase Realtime Database URL. Empty: no cloud. The preview never uses it.
-- `src/js/45-cloud.js`: nothing is sent until she says yes. One folder per phone, `chen-house/<code>`. The code is in settings.
+- `src/js/45-cloud.js`: on by default (from version 6). Each phone makes its own code at the first open and backs up to `chen-house/<code>`. The code is in settings, and in the Firebase console each folder's `info` shows the phone, the song name, the stage and the number of takes. Settings can turn it off; a phone that was turned off stays off. On localhost the cloud is off unless `localStorage['cloud-test-url']` is set (the stand-in URL, or `real`).
 - `firebase-rules.json`: the database rules (read and write only under a code of 20 characters or more).
 - `node tools/cloud.mjs pull <database URL> <code> <folder>`, then `node tools/cloud.mjs report <folder>`: her recordings as WAV files, the song, and a report of use and of her edits against the note detection.
 - `test/rtdb-mock.js` is a local stand-in for the database; `test/cloud-test.js` uses it.

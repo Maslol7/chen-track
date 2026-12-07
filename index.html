@@ -229,7 +229,7 @@ input[type=range]{width:100%;accent-color:var(--mint);height:32px}
 <script src="drums.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '5';
+const APP_VERSION = '6';
 const BUILD_CLOUD = "https://chen-track-default-rtdb.europe-west1.firebasedatabase.app";
 /* 10-notes.js */
 /* Pure note logic: clean-up of transcribed notes, tempo fit, grid, timeline events, MIDI.
@@ -1448,7 +1448,8 @@ const fileName = (ext) => ((PJ.name || '').replace(/[^A-Za-z0-9 _-]/g, '').trim(
 
 /* 45-cloud.js */
 /* Backup to the cloud and a record of use, so the app can be checked and improved from afar.
-   Nothing leaves the phone until she says yes (the card on the home screen, or settings).
+   On by default from v6: at the first open each phone makes its own code and starts to back up.
+   Settings shows that it is on and can turn it off; a phone that was turned off stays off.
    Data goes to a Firebase Realtime Database through its REST API, into one folder per phone:
    chen-house/<code>. The code is long and random. The database rules let only someone who
    knows the code read or write there, and nobody can list the codes.
@@ -1462,11 +1463,14 @@ const fileName = (ext) => ((PJ.name || '').replace(/[^A-Za-z0-9 _-]/g, '').trim(
      log/<key>         a batch of use events, as a JSON string: [[time, type, data], ...]   */
 const CLOUD_URL = (() => {
   if (PREVIEW) return '';
-  try { if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && localStorage.getItem('cloud-test-url')) return localStorage.getItem('cloud-test-url'); } catch (e) {}
-  return typeof BUILD_CLOUD === 'string' ? BUILD_CLOUD.replace(/\/+$/, '') : '';
+  const real = typeof BUILD_CLOUD === 'string' ? BUILD_CLOUD.replace(/\/+$/, '') : '';
+  // on a test server: the stand-in database, the real one only when asked ('real'), else no cloud,
+  // so tests never write into her database
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { let u = ''; try { u = localStorage.getItem('cloud-test-url') || ''; } catch (e) {} return u === 'real' ? real : u; }
+  return real;
 })();
 const CL = {
-  st: { on: null, code: '', sent: {}, last: 0, first: 0, err: '' }, // on: null = not asked yet
+  st: { on: null, code: '', sent: {}, last: 0, first: 0, err: '', offAt: 0 }, // on: null = new phone; offAt: she turned it off
   q: [], recent: [], hits: null, ver: 1, sentVer: 0, busy: null, timer: 0, at: 0, inp: {},
 };
 const cloudReady = () => !!CLOUD_URL && DB.ok();
@@ -1485,6 +1489,8 @@ async function cloudInit() {
   if (!cloudReady()) return;
   const st = await DB.get('kv', 'cloud');
   if (st) Object.assign(CL.st, st);
+  // on by default. "לא עכשיו" on the v5 card was not a choice to turn it off; "לכבות" in settings (offAt) is.
+  if (CL.st.on === null || (CL.st.on === false && !CL.st.offAt)) { CL.st.on = true; if (!CL.st.code) CL.st.code = newCode(); stSave(); }
   const q = await DB.get('kv', 'logq');
   if (Array.isArray(q)) CL.q = q.concat(CL.q);
   window.addEventListener('error', (e) => track('err', { m: String(e.message).slice(0, 200), s: String(e.filename || '').split('/').pop() + ':' + e.lineno }));
@@ -1567,7 +1573,9 @@ function cloudSync(leaving) {
         }
       }
       if (!CL.st.first) CL.st.first = Date.now();
-      await rt('PATCH', '/info', { v: APP_VERSION, first: CL.st.first, seen: Date.now(), app: standalone() ? 1 : 0, ua: navigator.userAgent.slice(0, 160) }, leaving);
+      // enough to tell the phones apart in the Firebase console: model, song, stage, takes
+      await rt('PATCH', '/info', { v: APP_VERSION, first: CL.st.first, seen: Date.now(), app: standalone() ? 1 : 0, ua: navigator.userAgent.slice(0, 160),
+        song: PJ.name, stage: PJ.stage || 1, takes: PJ.parts.reduce((s, p) => s + p.takes.length, 0) }, leaving);
       CL.st.last = Date.now(); CL.st.err = '';
     } catch (e) {
       CL.st.err = String((e && e.message) || e).slice(0, 80);
@@ -1613,13 +1621,6 @@ async function cloudRestore(code) {
 }
 
 /* ---- screens ---- */
-function vCloudAsk() {
-  if (!cloudReady() || CL.st.on !== null) return '';
-  return '<div class="card" style="border-color:var(--gold)"><span class="h3">גיבוי בענן</span>' +
-    '<p>לשמור בענן את ההקלטות, את התווים (גם את התיקונים שלך) ואת מה שעושים באפליקציה: אילו מסכים וכפתורים, ומתי.</p>' +
-    '<p class="sub">כך העבודה לא הולכת לאיבוד אם קורה משהו לטלפון, ואפשר לבדוק מה עובד ולשפר את האפליקציה. אפשר לכבות בכל רגע בהגדרות.</p>' +
-    '<div class="row wrap"><button class="btn pri" data-a="cloudYes">כן, לגבות</button><button class="btn" data-a="cloudNo">לא עכשיו</button></div></div>';
-}
 function cloudStatus() {
   if (!cloudOn()) return 'כבוי. השיר וההקלטות נשמרים רק בטלפון הזה.';
   const t = CL.st.last ? new Date(CL.st.last) : null;
@@ -1761,7 +1762,7 @@ function vPath() {
   return h;
 }
 function vParts() {
-  let h = vCloudAsk() + vPath();
+  let h = vPath();
   for (const p of PJ.parts) {
     const playable = hasNotes(p) || p.takes.length;
     h += '<div class="card part tap" data-a="open" data-id="' + p.id + '"><div class="row sp"><span class="name">' + esc(p.name) + '</span><span class="row wrap" style="gap:6px;justify-content:flex-end">' + partStatus(p) + '</span></div>';
@@ -2810,12 +2811,11 @@ const ACT = {
   task(el) { const id = el.dataset.id; PJ.plan[id] = !PJ.plan[id]; save(); render(); },
 
   cloudYes() {
-    CL.st.on = true; if (!CL.st.code) CL.st.code = newCode(); stSave();
+    CL.st.on = true; CL.st.offAt = 0; if (!CL.st.code) CL.st.code = newCode(); stSave();
     CL.ver++; track('cloudOn', { v: APP_VERSION }); cloudSync();
     render(); toast('הגיבוי בענן פעיל');
   },
-  cloudNo() { CL.st.on = false; stSave(); render(); },
-  cloudOff() { track('cloudOff'); cloudSync().then(() => { CL.st.on = false; stSave(); render(); }); toast('הגיבוי בענן כבוי'); },
+  cloudOff() { track('cloudOff'); cloudSync().then(() => { CL.st.on = false; CL.st.offAt = Date.now(); stSave(); render(); }); toast('הגיבוי בענן כבוי'); },
   async cloudNow() { toast('מגבה…'); await cloudSync(); toast(CL.st.err ? 'הגיבוי לא הצליח. בדקי את החיבור לרשת.' : 'גובה', 2200); },
   clRestore() { S.clRestore = !S.clRestore; render(); },
   async cloudRestore(el, e, prev) {

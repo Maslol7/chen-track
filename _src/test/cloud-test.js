@@ -1,7 +1,7 @@
 // Cloud backup and record of use, against the local database stand-in (test/rtdb-mock.js on port 8767,
 // a different origin, so the browser does real cross-origin requests as with Firebase).
-// Phone A: says yes, records, gets notes, edits, plays chord buttons, sends a message, exports.
-// Phone B: says no, then brings the song back from the cloud with the code from phone A.
+// Phone A: backup starts by itself; records, gets notes, edits, plays chord buttons, sends a message, exports.
+// Phone B: has its own code; turned off it stays off after a reload; then brings back phone A's song with A's code.
 const { chromium } = require('playwright');
 const path = require('path');
 const fs = require('fs');
@@ -30,15 +30,14 @@ const dump = async () => (await fetch(DBURL + '/__dump')).json();
 
   // ---- phone A ----
   const p = await phone(), ev = (f, a) => p.evaluate(f, a);
-  ok('asks before anything is sent', (await p.locator('[data-a="cloudYes"]').count()) === 1 && (await ev(() => CL.st.on)) === null);
-  await sleep(1500);
-  ok('nothing in the database before yes', JSON.stringify(await dump()) === '{}');
-  await p.screenshot({ path: path.join(__dirname, 'shots/cloud-01-ask.png') });
-  await p.click('[data-a="cloudYes"]'); await sleep(1500);
+  ok('on by default, no question on the home screen', (await ev(() => CL.st.on)) === true && (await p.locator('[data-a="cloudYes"]').count()) === 0);
   const code = await ev(() => CL.st.code);
-  ok('yes: a code of 24 characters', /^[a-z0-9]{24}$/.test(code), code);
+  ok('own code of 24 characters', /^[a-z0-9]{24}$/.test(code), code);
+  await p.waitForFunction(() => CL.st.last > 0, null, { timeout: 15000 });
   let db = await dump();
-  ok('first sync: project, day snapshot, info, log', !!(db['chen-house'] && db['chen-house'][code] && db['chen-house'][code].project && db['chen-house'][code].info && db['chen-house'][code].log && db['chen-house'][code].snap));
+  const f0 = db['chen-house'] && db['chen-house'][code];
+  ok('first sync by itself: project, day snapshot, info, log', !!(f0 && f0.project && f0.info && f0.log && f0.snap));
+  ok('info tells the phones apart', f0 && f0.info.song === 'הטראק של חן' && f0.info.stage === 1 && f0.info.takes === 0 && /Chrome/.test(f0.info.ua), f0 && JSON.stringify(f0.info).slice(0, 120));
 
   await p.click('.part .name'); await sleep(300);
   await p.click('[data-a="rec"]'); await sleep(12500); await p.click('[data-a="rec"]'); await sleep(1000);
@@ -90,19 +89,27 @@ const dump = async () => (await fetch(DBURL + '/__dump')).json();
   const log = Object.keys(db.log).sort().flatMap((k) => JSON.parse(db.log[k]));
   const types = {}; for (const e of log) types[e[1]] = (types[e[1]] || 0) + 1;
   const acts = log.filter((e) => e[1] === 'a').map((e) => e[2].n);
-  ok('log: start, actions, take, detection, roll edit, touches, slider, message, export', ['cloudOn', 'a', 'take', 'tr', 'ed', 'hits', 'i', 'msg', 'exp'].every((t) => types[t]), JSON.stringify(types));
+  ok('log: start, actions, take, detection, roll edit, touches, slider, message, export', ['open', 'a', 'take', 'tr', 'ed', 'hits', 'i', 'msg', 'exp'].every((t) => types[t]), JSON.stringify(types));
   ok('log: the buttons she pressed', ['rec', 'transcribe', 'note', 'mode', 'fbSend', 'expWav'].every((n) => acts.includes(n)));
   const msg = log.find((e) => e[1] === 'msg')[2];
   ok('message has its screen', msg.text.includes('אוקטבה') && msg.ctx.part === pj.parts[0].id && msg.ctx.recent.length > 3);
   const tr = log.find((e) => e[1] === 'tr')[2];
   ok('detection event', tr.n > 50 && Math.abs(tr.bpm - 100) < 1 && tr.ms > 0, JSON.stringify(tr));
 
-  // ---- phone B: no, then restore with the code ----
+  // ---- phone B: own code, off stays off, then restore with phone A's code ----
   const q = await phone(), evq = (f, a) => q.evaluate(f, a);
-  await q.click('[data-a="cloudNo"]'); await sleep(200);
-  ok('no: card gone, nothing on', (await q.locator('[data-a="cloudYes"]').count()) === 0 && (await evq(() => CL.st.on)) === false);
+  const codeB = await evq(() => CL.st.code);
+  ok('second phone: its own code', /^[a-z0-9]{24}$/.test(codeB) && codeB !== code);
+  await q.waitForFunction(() => CL.st.last > 0, null, { timeout: 15000 });
+  await evq(() => { CL.st.on = false; CL.st.offAt = 0; stSave(); }); await sleep(300);   // what "לא עכשיו" on the v5 card left
+  await q.reload(); await q.waitForSelector('.part'); await sleep(500);
+  ok('v5 "not now" becomes on, same code', (await evq(() => CL.st.on)) === true && (await evq(() => CL.st.code)) === codeB);
+  await q.click('[data-a="settings"]'); await sleep(150);
+  await q.click('[data-a="cloudOff"]'); await sleep(1200);
+  await q.reload(); await q.waitForSelector('.part'); await sleep(500);
+  ok('turned off: stays off after a reload', (await evq(() => CL.st.on)) === false && (await evq(() => CL.st.code)) === codeB);
   await evq(() => track('a', { n: 'test' }));
-  ok('no: nothing recorded', (await evq(() => CL.q.length)) === 0);
+  ok('off: nothing recorded', (await evq(() => CL.q.length)) === 0);
   await q.click('[data-a="settings"]'); await sleep(150);
   await q.click('[data-a="clRestore"]'); await sleep(100);
   await q.fill('[data-i="clCode"]', code.slice(0, 8) + ' ' + code.slice(8).toUpperCase());

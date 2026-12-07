@@ -213,12 +213,11 @@ const ACT = {
   task(el) { const id = el.dataset.id; PJ.plan[id] = !PJ.plan[id]; save(); render(); },
 
   cloudYes() {
-    CL.st.on = true; if (!CL.st.code) CL.st.code = newCode(); stSave();
+    CL.st.on = true; CL.st.offAt = 0; if (!CL.st.code) CL.st.code = newCode(); stSave();
     CL.ver++; track('cloudOn', { v: APP_VERSION }); cloudSync();
     render(); toast('הגיבוי בענן פעיל');
   },
-  cloudNo() { CL.st.on = false; stSave(); render(); },
-  cloudOff() { track('cloudOff'); cloudSync().then(() => { CL.st.on = false; stSave(); render(); }); toast('הגיבוי בענן כבוי'); },
+  cloudOff() { track('cloudOff'); cloudSync().then(() => { CL.st.on = false; CL.st.offAt = Date.now(); stSave(); render(); }); toast('הגיבוי בענן כבוי'); },
   async cloudNow() { toast('מגבה…'); await cloudSync(); toast(CL.st.err ? 'הגיבוי לא הצליח. בדקי את החיבור לרשת.' : 'גובה', 2200); },
   clRestore() { S.clRestore = !S.clRestore; render(); },
   async cloudRestore(el, e, prev) {

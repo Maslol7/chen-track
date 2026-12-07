@@ -107,7 +107,7 @@ function vPath() {
   return h;
 }
 function vParts() {
-  let h = vCloudAsk() + vPath();
+  let h = vPath();
   for (const p of PJ.parts) {
     const playable = hasNotes(p) || p.takes.length;
     h += '<div class="card part tap" data-a="open" data-id="' + p.id + '"><div class="row sp"><span class="name">' + esc(p.name) + '</span><span class="row wrap" style="gap:6px;justify-content:flex-end">' + partStatus(p) + '</span></div>';

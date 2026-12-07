@@ -1,6 +1,6 @@
-// One run against the real Firebase database (not the stand-in): a phone says yes, records a short take,
+// One run against the real Firebase database (not the stand-in): a phone starts to back up by itself, records a short take,
 // gets notes, sends a message; a second phone restores with the code; the pull tool reads it back.
-// Then the test folder is deleted from the database.
+// Then the test folders are deleted from the database.
 //   node test/real-db-check.js            (needs test/serve.js on 8766 and dist/site built with src/cloud.json)
 const { chromium } = require('playwright');
 const path = require('path');
@@ -8,7 +8,7 @@ const fs = require('fs');
 const { execFileSync } = require('child_process');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DB = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/cloud.json'), 'utf8')).url;
-let fails = 0, code = '';
+let fails = 0, code = '', codeB = '';
 const ok = (name, cond, extra) => { if (!cond) fails++; console.log((cond ? 'ok   ' : 'FAIL ') + name + (extra != null ? '  ' + extra : '')); };
 
 (async () => {
@@ -18,6 +18,7 @@ const ok = (name, cond, extra) => { if (!cond) fails++; console.log((cond ? 'ok 
       '--use-file-for-fake-audio-capture=' + path.join(__dirname, 'piano.wav') + '%noloop'] });
   const phone = async () => {
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'he-IL', ignoreHTTPSErrors: true });
+    await ctx.addInitScript(() => localStorage.setItem('cloud-test-url', 'real'));
     const p = await ctx.newPage();
     p.errs = [];
     p.on('pageerror', (e) => p.errs.push(String(e)));
@@ -29,8 +30,8 @@ const ok = (name, cond, extra) => { if (!cond) fails++; console.log((cond ? 'ok 
   try {
     const p = await phone(), ev = (f) => p.evaluate(f);
     ok('the build points at the real database', (await ev(() => CLOUD_URL)) === DB, DB);
-    await p.click('[data-a="cloudYes"]'); await sleep(2500);
     code = await ev(() => CL.st.code);
+    await p.waitForFunction(() => CL.st.last > 0 || CL.st.err, null, { timeout: 20000 });
     ok('first sync to Firebase', !(await ev(() => CL.st.err)) && (await ev(() => CL.st.last)) > 0, (await ev(() => CL.st.err)) || code);
     await p.click('.part .name'); await sleep(300);
     await p.click('[data-a="rec"]'); await sleep(12500); await p.click('[data-a="rec"]'); await sleep(800);
@@ -45,7 +46,7 @@ const ok = (name, cond, extra) => { if (!cond) fails++; console.log((cond ? 'ok 
     ok('no errors on phone A', p.errs.length === 0, p.errs.join(' | ').slice(0, 400));
 
     const q = await phone();
-    await q.click('[data-a="cloudNo"]');
+    codeB = await q.evaluate(() => CL.st.code);
     await q.click('[data-a="settings"]'); await q.click('[data-a="clRestore"]');
     await q.fill('[data-i="clCode"]', code);
     await q.click('[data-a="cloudRestore"]'); await q.click('[data-a="cloudRestore"]');
@@ -61,12 +62,12 @@ const ok = (name, cond, extra) => { if (!cond) fails++; console.log((cond ? 'ok 
     const rep = execFileSync('node', [path.join(__dirname, '../tools/cloud.mjs'), 'report', out]).toString();
     ok('pull and report from Firebase', /detected \d+, now \d+/.test(rep) && rep.includes('בדיקה מול Firebase'), (rep.match(/detected.*/) || [''])[0]);
   } catch (e) { fails++; console.log('CRASH', e.message.slice(0, 500)); }
-  if (code) {
-    execFileSync('curl', ['-sS', '-X', 'DELETE', DB + '/chen-house/' + code + '.json']);
-    const left = execFileSync('curl', ['-sS', DB + '/chen-house/' + code + '.json']).toString().trim();
-    ok('test folder deleted from the database', left === 'null', left.slice(0, 60));
+  await b.close(); // first, so a page going to the background cannot write the folders back
+  for (const c of [code, codeB].filter(Boolean)) {
+    execFileSync('curl', ['-sS', '-X', 'DELETE', DB + '/chen-house/' + c + '.json']);
+    const left = execFileSync('curl', ['-sS', DB + '/chen-house/' + c + '.json']).toString().trim();
+    ok('test folder ' + c.slice(0, 4) + ' deleted from the database', left === 'null', left.slice(0, 60));
   }
-  await b.close();
   console.log(fails ? 'FAILS: ' + fails : 'FAILS: 0');
   process.exit(fails ? 1 : 0);
 })();

@@ -1,6 +1,7 @@
 'use strict';
 /* Backup to the cloud and a record of use, so the app can be checked and improved from afar.
-   Nothing leaves the phone until she says yes (the card on the home screen, or settings).
+   On by default from v6: at the first open each phone makes its own code and starts to back up.
+   Settings shows that it is on and can turn it off; a phone that was turned off stays off.
    Data goes to a Firebase Realtime Database through its REST API, into one folder per phone:
    chen-house/<code>. The code is long and random. The database rules let only someone who
    knows the code read or write there, and nobody can list the codes.
@@ -14,11 +15,14 @@
      log/<key>         a batch of use events, as a JSON string: [[time, type, data], ...]   */
 const CLOUD_URL = (() => {
   if (PREVIEW) return '';
-  try { if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && localStorage.getItem('cloud-test-url')) return localStorage.getItem('cloud-test-url'); } catch (e) {}
-  return typeof BUILD_CLOUD === 'string' ? BUILD_CLOUD.replace(/\/+$/, '') : '';
+  const real = typeof BUILD_CLOUD === 'string' ? BUILD_CLOUD.replace(/\/+$/, '') : '';
+  // on a test server: the stand-in database, the real one only when asked ('real'), else no cloud,
+  // so tests never write into her database
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { let u = ''; try { u = localStorage.getItem('cloud-test-url') || ''; } catch (e) {} return u === 'real' ? real : u; }
+  return real;
 })();
 const CL = {
-  st: { on: null, code: '', sent: {}, last: 0, first: 0, err: '' }, // on: null = not asked yet
+  st: { on: null, code: '', sent: {}, last: 0, first: 0, err: '', offAt: 0 }, // on: null = new phone; offAt: she turned it off
   q: [], recent: [], hits: null, ver: 1, sentVer: 0, busy: null, timer: 0, at: 0, inp: {},
 };
 const cloudReady = () => !!CLOUD_URL && DB.ok();
@@ -37,6 +41,8 @@ async function cloudInit() {
   if (!cloudReady()) return;
   const st = await DB.get('kv', 'cloud');
   if (st) Object.assign(CL.st, st);
+  // on by default. "לא עכשיו" on the v5 card was not a choice to turn it off; "לכבות" in settings (offAt) is.
+  if (CL.st.on === null || (CL.st.on === false && !CL.st.offAt)) { CL.st.on = true; if (!CL.st.code) CL.st.code = newCode(); stSave(); }
   const q = await DB.get('kv', 'logq');
   if (Array.isArray(q)) CL.q = q.concat(CL.q);
   window.addEventListener('error', (e) => track('err', { m: String(e.message).slice(0, 200), s: String(e.filename || '').split('/').pop() + ':' + e.lineno }));
@@ -119,7 +125,9 @@ function cloudSync(leaving) {
         }
       }
       if (!CL.st.first) CL.st.first = Date.now();
-      await rt('PATCH', '/info', { v: APP_VERSION, first: CL.st.first, seen: Date.now(), app: standalone() ? 1 : 0, ua: navigator.userAgent.slice(0, 160) }, leaving);
+      // enough to tell the phones apart in the Firebase console: model, song, stage, takes
+      await rt('PATCH', '/info', { v: APP_VERSION, first: CL.st.first, seen: Date.now(), app: standalone() ? 1 : 0, ua: navigator.userAgent.slice(0, 160),
+        song: PJ.name, stage: PJ.stage || 1, takes: PJ.parts.reduce((s, p) => s + p.takes.length, 0) }, leaving);
       CL.st.last = Date.now(); CL.st.err = '';
     } catch (e) {
       CL.st.err = String((e && e.message) || e).slice(0, 80);
@@ -165,13 +173,6 @@ async function cloudRestore(code) {
 }
 
 /* ---- screens ---- */
-function vCloudAsk() {
-  if (!cloudReady() || CL.st.on !== null) return '';
-  return '<div class="card" style="border-color:var(--gold)"><span class="h3">גיבוי בענן</span>' +
-    '<p>לשמור בענן את ההקלטות, את התווים (גם את התיקונים שלך) ואת מה שעושים באפליקציה: אילו מסכים וכפתורים, ומתי.</p>' +
-    '<p class="sub">כך העבודה לא הולכת לאיבוד אם קורה משהו לטלפון, ואפשר לבדוק מה עובד ולשפר את האפליקציה. אפשר לכבות בכל רגע בהגדרות.</p>' +
-    '<div class="row wrap"><button class="btn pri" data-a="cloudYes">כן, לגבות</button><button class="btn" data-a="cloudNo">לא עכשיו</button></div></div>';
-}
 function cloudStatus() {
   if (!cloudOn()) return 'כבוי. השיר וההקלטות נשמרים רק בטלפון הזה.';
   const t = CL.st.last ? new Date(CL.st.last) : null;
