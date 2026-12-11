@@ -120,7 +120,7 @@ function lessonMix(id) { return id === 'mix' ? Object.assign({}, PJ.mix, { loud:
 
 function vLearn() {
   const done = LESSONS.filter((l) => PJ.lessons[l.id]).length, st = PJ.stage || 1;
-  let h = '<div class="card"><div class="h2">ללמוד תוך כדי</div><p class="sub">12 שיעורים של כמה דקות, שלושה לכל שלב. כל הדגמה מתנגנת על התווים שלך.</p><div class="bar"><i style="width:' + (done / LESSONS.length) * 100 + '%"></i></div></div>';
+  let h = vGlossary() + '<div class="card"><div class="h2">ללמוד תוך כדי ' + hl('lessons') + '</div><p class="sub">12 שיעורים של כמה דקות, שלושה לכל שלב. כל הדגמה מתנגנת על התווים שלך.</p><div class="bar"><i style="width:' + (done / LESSONS.length) * 100 + '%"></i></div></div>';
   let last = 0;
   LESSONS.forEach((l, i) => {
     if (l.st !== last) { last = l.st; h += '<div class="row sp" style="margin-top:6px"><span class="h3">שלב ' + l.st + ': ' + STAGES[l.st - 1].t + '</span>' + (l.st > st ? '<span class="tag">' + ic('lock') + ' נפתח בשלב ' + l.st + '</span>' : '') + '</div>'; }
@@ -224,7 +224,7 @@ function vPlan() {
     '<div><label class="lab" for="planDl">תאריך ההגשה</label><input type="date" id="planDl" data-c="setDl" value="' + esc(PJ.deadline) + '"></div></div>';
   PLAN.forEach((a, i) => {
     const s = i + 1, lock = s > st;
-    h += '<div class="card week' + (s === st ? ' now' : '') + '"><div class="row sp"><span class="h2">שלב ' + s + ': ' + STAGES[i].t + '</span>' + (s === st ? '<span class="tag acc">עכשיו</span>' : s < st ? '<span class="tag mint">נפתח</span>' : '<span class="tag">' + ic('lock') + '</span>') + '</div><p class="sub">' + STAGES[i].d + '</p><div>';
+    h += '<div class="card week' + (s === st ? ' now' : '') + '"><div class="row sp"><span class="h2">שלב ' + s + ': ' + STAGES[i].t + (i === 0 ? ' ' + hl('plan') : '') + '</span>' + (s === st ? '<span class="tag acc">עכשיו</span>' : s < st ? '<span class="tag mint">נפתח</span>' : '<span class="tag">' + ic('lock') + '</span>') + '</div><p class="sub">' + STAGES[i].d + '</p><div>';
     for (const it of a) {
       const on = taskDone(it), auto = !!(it.auto && it.auto());
       h += '<button class="check' + (on ? ' on' : '') + '" data-a="task" data-id="' + it.id + '" aria-pressed="' + on + '"' + (auto || lock ? ' disabled' : '') + '><span class="bx">' + ic('check') + '</span><span class="tx">' + it.t + '</span></button>';

@@ -44,6 +44,11 @@ const ok = (name, cond, extra) => { if (!cond) fails++; console.log((cond ? 'ok 
   await p.waitForFunction(() => !S.busy && !DET.q.length && PJ.parts[0].notes.raw, null, { timeout: 240000 });
   const info = await ev(() => { const n = PJ.parts[0].notes; return { n: n.list.length, bpm: n.fit.bpm, avg: n.fit.avg, bars: n.bars }; });
   ok('notes from the take', info.n > 55 && Math.abs(info.bpm - 100) < 0.6 && Math.abs(info.avg - 100) < 1 && info.bars === 4, JSON.stringify(info));
+  // explanations: a "?" opens one, and the Learn tab has all of them
+  const nq = await p.locator('#screenIn .hq').count();
+  await p.locator('#screenIn .hq[data-k="tempo"]').click(); await sleep(150);
+  ok('explanation opens', nq >= 4 && (await p.locator('#modal').innerText()).includes('BPM הוא מספר הפעמות'), nq + ' buttons on the element screen');
+  await p.click('#modal [data-a="closeModal"]'); await sleep(100);
   ok('version shown', (await p.locator('#screenIn').innerText()).length > 0 && (await ev(() => document.body.innerText.includes('גרסה ' + APP_VERSION))));
   ok('no message link without a cloud', (await p.locator('[data-a="fbOpen"]').count()) === 0);
   // the tempo: hers or the song's

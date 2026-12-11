@@ -72,7 +72,8 @@ async function detNext() {
       if (b) b.style.width = Math.round(v * 100) + '%';
       if (m) m.textContent = stage === 'load' ? 'טוען את מזהה התווים…' : 'מזהה תווים… ' + Math.round(v * 100) + '%';
     }, take);
-    if (S.part === p.id) { S.fitOK = false; S.undo = []; S.layer = 'notes'; }
+    if (S.part === p.id) { S.fitOK = false; S.layer = 'notes'; }
+    S.undo = S.undo.filter((u) => u.id !== p.id); // undo steps of the old notes do not apply
     p.bass.custom = null;
     const n = p.notes;
     track('tr', { p: p.id, take, ms: Date.now() - t0, raw: n.raw.length, n: n.list.length, bpm: n.fit && n.fit.bpm, avg: n.fit && n.fit.avg, conf: n.fit && +(+n.fit.conf).toFixed(2), bars: n.bars });
@@ -159,6 +160,8 @@ const ACT = {
     n.bars *= 2; n.edited = true; delete n.example; S.sel = null;
     save(); refreshLive(); render(); toast('הלופ הוכפל ל-' + n.bars + ' תיבות. אפשר לשנות את החזרה השנייה.', 3200);
   },
+  help(el) { S.helpK = el.dataset.k; S.modal = 'help'; track('help', { k: S.helpK }); render(); },
+  helpAll() { S.helpK = '_all'; S.modal = 'help'; render(); }, // in a window, so she stays where she was
   songBpm(el) { PJ.bpm = clamp(+el.dataset.v, 80, 140); save(); const pl = S.play; render(); if (pl) replay(); },
   trans(el) { const p = curPart(); transposePart(p, +el.dataset.d); save(); refreshLive(); render(); },
   delTake(el, e, prev) {
@@ -169,7 +172,12 @@ const ACT = {
     if (p.chosen === id) p.chosen = null;
     DB.del('audio', id); save(); render();
   },
-  transcribe() { const p = curPart(); if (p) detect(p); },
+  transcribe(el, e, prev) {
+    const p = curPart();
+    if (!p) return;
+    if (p.notes && p.notes.edited && !p.notes.example && prev !== 'tr') { S.del = 'tr'; render(); return; }
+    detect(p);
+  },
   playHere() { const p = curPart(); p.notes = { list: [], bars: 2, played: true }; S.mode = 'keys'; S.layer = 'notes'; save(); render(); toNotes(); },
   mode(el) { S.mode = el.dataset.m; S.sel = null; if (S.mode === 'edit') S.recLoop = false; refreshLive(); render(); },
   layer(el) { S.layer = el.dataset.l; S.sel = null; S.kbOct = null; if (S.layer === 'bass' && S.mode === 'pads') S.mode = 'edit'; render(); },
@@ -278,6 +286,7 @@ const ACT = {
   fbSend() {
     const t = ($('#fbText') || {}).value;
     if (!t || !t.trim()) { toast('כתבי כמה מילים על מה שקרה'); return; }
+    if (!cloudOn()) { toast('הגיבוי בענן כבוי, ולכן ההודעה לא נשלחה. אפשר להפעיל אותו כאן למעלה.', 4500); return; }
     track('msg', { text: t.trim().slice(0, 2000), ctx: fbContext() });
     cloudSync(); S.modal = null; render(); toast('נשלח. תודה!');
   },
@@ -321,6 +330,7 @@ async function init() {
   await cloudInit();
   stageCheck();
   render();
+  setTimeout(() => { for (const p of PJ.parts) autoDetect(p); }, 2500);
   const seenV = await DB.get('kv', 'seenV');
   if (saved && seenV !== APP_VERSION) toast('האפליקציה עודכנה לגרסה ' + APP_VERSION, 3500);
   if (seenV !== APP_VERSION) DB.set('kv', 'seenV', APP_VERSION);

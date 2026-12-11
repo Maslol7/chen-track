@@ -49,7 +49,7 @@ function render() {
   else if (S.lesson) { sc.hidden = false; $('#screenIn').innerHTML = vLesson(S.lesson) + fbLink(); }
   else { sc.hidden = true; $('#screenIn').innerHTML = ''; }
   document.body.style.overflow = sc.hidden ? '' : 'hidden';
-  $('#modal').innerHTML = S.modal === 'settings' ? vSettings() : S.modal === 'fb' ? vFeedback() : '';
+  $('#modal').innerHTML = S.modal === 'settings' ? vSettings() : S.modal === 'fb' ? vFeedback() : S.modal === 'help' ? vHelp() : '';
   $('#modal').hidden = !S.modal;
   renderNoteBar();
   drawAll();
@@ -98,7 +98,7 @@ function vPath() {
     const n = i + 1;
     h += '<div class="pstep' + (n < st ? ' done' : n === st ? ' now' : '') + '" role="listitem"><span class="pn">' + (n < st ? ic('check') : n) + '</span><span class="pl">' + x.t + '</span></div>';
   });
-  h += '</div><div class="row sp"><span class="h3">שלב ' + st + ': ' + STAGES[st - 1].t + '</span><span class="sub">' + sp.d + ' מתוך ' + sp.n + '</span></div>';
+  h += '</div><div class="row sp"><span class="h3">שלב ' + st + ': ' + STAGES[st - 1].t + ' ' + hl('stages') + '</span><span class="sub">' + sp.d + ' מתוך ' + sp.n + '</span></div>';
   if (ns) h += '<p>' + esc(ns.t) + '</p><div class="row wrap"><button class="btn pri grow" data-a="go" data-go="' + esc(ns.go) + '">' + esc(ns.b) + '</button>' + (ns.manual ? '<button class="btn" data-a="task" data-id="' + ns.id + '">' + ic('check') + 'עשיתי את זה</button>' : '') + '</div>';
   else h += '<p>' + (st < 4 ? 'כל המשימות של השלב הזה הושלמו.' : 'כל המשימות הושלמו. השיר מוכן.') + '</p>';
   if (st < 4 && !ns) h += '<button class="btn pri" data-a="stageUp">לפתוח את שלב ' + (st + 1) + ': ' + STAGES[st].t + '</button>';
@@ -154,12 +154,12 @@ function drawThumb(c, part) {
 function vSettings() {
   return '<div class="box" role="dialog" aria-label="הגדרות"><div class="row sp"><span class="h2">הגדרות השיר</span><span class="sub ver">גרסה ' + APP_VERSION + '</span><button class="ib sm" data-a="closeModal" aria-label="סגירה">' + ic('x') + '</button></div>' +
     '<div><div class="lab">שם השיר</div><input type="text" id="setName" data-c="setName" value="' + esc(PJ.name) + '" maxlength="40"></div>' +
-    '<div><div class="lab">BPM (מהירות). האוס נמצא בדרך כלל בין 120 ל-128.</div><div class="stepper"><button class="ib sm" data-a="bpm" data-d="-1" aria-label="פחות">' + ic('left') + '</button><b id="bpmVal">' + PJ.bpm + '</b><button class="ib sm" data-a="bpm" data-d="1" aria-label="יותר">' + ic('right') + '</button></div></div>' +
-    '<div><div class="lab">דדליין</div><input type="date" id="setDl" data-c="setDl" value="' + esc(PJ.deadline) + '"></div>' +
+    '<div><div class="lab">BPM (מהירות). האוס נמצא בדרך כלל בין 118 ל-128. ' + hl('bpmSet') + '</div><div class="stepper"><button class="ib sm" data-a="bpm" data-d="-1" aria-label="פחות">' + ic('left') + '</button><b id="bpmVal">' + PJ.bpm + '</b><button class="ib sm" data-a="bpm" data-d="1" aria-label="יותר">' + ic('right') + '</button></div></div>' +
+    '<div><div class="lab">דדליין ' + hl('deadline') + '</div><input type="date" id="setDl" data-c="setDl" value="' + esc(PJ.deadline) + '"></div>' +
     (stageOK(4) ? '' : '<div><button class="btn sm" data-a="allTools">להציג את כל הכלים עכשיו</button><p class="sub" style="margin-top:6px">הכלים נפתחים שלב אחרי שלב. אפשר לדלג ולפתוח את כולם.</p></div>') +
     vCloud() +
     '<p class="sub">' + (DB.ok() ? (cloudOn() ? 'הכול נשמר במכשיר, ועותק בענן. ' : 'הכול נשמר במכשיר הזה. ') + 'גיבוי לקובץ שומר את השיר וההקלטות כקובץ אחד.' : 'השמירה לא פעילה בדפדפן הזה.') + '</p>' +
-    (PREVIEW ? '' : '<div class="row wrap"><button class="btn sm" data-a="backup">' + ic('dl') + 'גיבוי לקובץ</button><label class="btn sm">' + ic('file') + 'שחזור מגיבוי<input type="file" accept=".json,application/json" data-c="restore" hidden></label></div>') +
+    (PREVIEW ? '' : '<div class="row wrap">' + hl('backup') + '<button class="btn sm" data-a="backup">' + ic('dl') + 'גיבוי לקובץ</button><label class="btn sm">' + ic('file') + 'שחזור מגיבוי<input type="file" accept=".json,application/json" data-c="restore" hidden></label></div>') +
     '<button class="btn sm" data-a="reset" style="color:var(--bad);border-color:var(--bad)">' + (S.del === 'reset' ? 'בטוח? הכול יימחק. לחיצה נוספת מאשרת' : 'להתחיל שיר חדש מאפס') + '</button></div>';
 }
 function b64(ab) { const u = new Uint8Array(ab); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }

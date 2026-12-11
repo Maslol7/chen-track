@@ -189,7 +189,7 @@ function cloudStatus() {
 }
 function vCloud() {
   if (!cloudReady()) return '';
-  let h = '<div><div class="lab">גיבוי בענן</div><p class="sub" id="clStatus">' + cloudStatus() + '</p>';
+  let h = '<div><div class="lab">גיבוי בענן ' + hl('cloud') + '</div><p class="sub" id="clStatus">' + cloudStatus() + '</p>';
   if (cloudOn()) {
     h += '<div class="row wrap" style="margin-top:8px"><button class="btn sm" data-a="cloudNow">לגבות עכשיו</button><button class="btn sm" data-a="cloudOff">לכבות</button></div>' +
       '<p class="sub" style="margin-top:8px">קוד הגיבוי, לשחזור בטלפון אחר: <b class="ltr" style="user-select:all;-webkit-user-select:all;letter-spacing:.04em;white-space:nowrap">' + esc(CL.st.code.replace(/(.{4})(?=.)/g, '$1 ')) + '</b></p>';

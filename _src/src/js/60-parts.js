@@ -49,7 +49,7 @@ function vPart(p) {
   if (S.del === 'part') h += '<p class="warn">למחוק את "' + esc(p.name) + '" עם כל ההקלטות שלו? לחיצה נוספת על הפח מוחקת.</p>';
 
   /* 1 */
-  h += '<div class="step"><span class="n">1</span><span class="t">להקליט ולבחור</span></div><div class="card">';
+  h += '<div class="step"><span class="n">1</span><span class="t">להקליט ולבחור</span>' + hl('rec') + '</div><div class="card">';
   if (!PREVIEW && REC.supported()) {
     h += '<div class="recbox"><button class="rec' + (recHere ? ' live' : '') + '" data-a="rec" aria-label="' + (recHere ? 'עצירת ההקלטה' : 'הקלטה') + '">' + (recHere ? fic('stop') : ic('mic')) + '</button><div class="grow">' +
       (recHere ? '<div class="clock" id="recClock">0:00</div><div class="meter"><i id="recMeter"></i></div>'
@@ -71,14 +71,14 @@ function vPart(p) {
         '<button class="ib sm' + (S.del === t.id ? ' bad' : '') + '" data-a="delTake" data-id="' + t.id + '" aria-label="מחיקת הטייק">' + ic('trash') + '</button></div></div>';
     }
     h += '</div>';
-    if (!p.chosen) h += '<p class="hint">האזיני לגרסאות וסמני בכוכב את <b>הטובה ביותר</b>. רק היא תהפוך לתווים.</p>';
-    else if (p.takes.length > 1) h += '<p class="sub">הכוכב מסמן את הגרסה שהופכת לתווים. אפשר להעביר אותו לטייק אחר.</p>';
+    if (!p.chosen) h += '<p class="hint">האזיני לגרסאות וסמני בכוכב את <b>הטובה ביותר</b>. רק היא תהפוך לתווים. ' + hl('takes') + '</p>';
+    else if (p.takes.length > 1) h += '<p class="sub">הכוכב מסמן את הגרסה שהופכת לתווים. אפשר להעביר אותו לטייק אחר. ' + hl('takes') + '</p>';
   }
   h += '</div>';
 
   /* 2 */
   const n = p.notes, ok2 = !!p.chosen || hasGrid(p) || st2, bassL = hasGrid(p) && onBass(p);
-  h += '<div class="step' + (ok2 ? '' : ' off') + '"><span class="n">2</span><span class="t">תווים</span></div><div class="card" id="notesCard">';
+  h += '<div class="step' + (ok2 ? '' : ' off') + '"><span class="n">2</span><span class="t">תווים</span>' + hl('detect') + '</div><div class="card" id="notesCard">';
   if (busy) {
     h += '<div class="h3" id="busyMsg">' + (busy.stage === 'load' ? 'טוען את מזהה התווים…' : 'מזהה תווים…') + '</div><div class="bar"><i id="busyBar" style="width:' + Math.round(busy.p * 100) + '%"></i></div><p class="sub">זה רץ ברקע. אפשר להמשיך לעבוד או לצאת מהמסך, ותופיע הודעה כשהתווים מוכנים.</p>';
   } else if (DET.q.includes(p.id)) {
@@ -94,7 +94,7 @@ function vPart(p) {
     if (n.fit && !n.example) h += vTempo(n);
     if (st2) {
       const k = songKey();
-      h += '<div class="chips">' + chip(S.mode === 'edit', 'data-a="mode" data-m="edit"', 'עריכה', 'acc') + (bassL ? '' : chip(S.mode === 'pads', 'data-a="mode" data-m="pads"', 'כפתורי אקורדים', 'acc')) + chip(S.mode === 'keys', 'data-a="mode" data-m="keys"', 'מקלדת', 'acc') + '</div>';
+      h += '<div class="chips">' + chip(S.mode === 'edit', 'data-a="mode" data-m="edit"', 'עריכה', 'acc') + (bassL ? '' : chip(S.mode === 'pads', 'data-a="mode" data-m="pads"', 'כפתורי אקורדים', 'acc')) + chip(S.mode === 'keys', 'data-a="mode" data-m="keys"', 'מקלדת', 'acc') + hl('modes') + '</div>';
       if (p.role !== 'melody' && hasNotes(p)) h += '<div class="row"><span class="lab" style="margin:0">מה עורכים</span><div class="chips">' + chip(!bassL, 'data-a="layer" data-l="notes"', 'תווים') + chip(bassL, 'data-a="layer" data-l="bass"', 'בס') + '</div></div>';
       if (k) h += '<p class="sub">הסולם כנראה <b class="ltr">' + k.name + '</b> (' + k.he + '). הנקודות במקלדת מסמנות את הצלילים שלו.</p>';
     }
@@ -108,20 +108,21 @@ function vPart(p) {
     if (st2 && S.mode !== 'edit') h += '<div class="lamps" id="lamps" aria-hidden="true"><i></i><i></i><i></i><i></i></div>';
     if (st2 && S.mode === 'pads' && !bassL) h += vPads();
     else if (st2 && S.mode === 'keys') h += vKeys(p, bassL);
-    else h += '<p class="sub">לחיצה על תו בוחרת אותו. לחיצה על משבצת ריקה מוסיפה תו. כל משבצת היא 1/16.</p>';
+    else h += '<p class="sub">לחיצה על תו בוחרת אותו. לחיצה על משבצת ריקה מוסיפה תו. כל משבצת היא 1/16. ' + hl('roll') + hl('grid') + '</p>';
+    if (st2 && S.mode !== 'edit') h += '<p class="sub">"הקלטה" כותבת את מה שמנגנים לתוך הלופ. ' + hl('recLoop') + '</p>';
     if (bassL) h += '<p class="sub">' + (p.bass.custom ? 'זה קו בס שערכת בעצמך. ' : 'זה הבס שנגזר מהאקורדים. שינוי ראשון הופך אותו לקו בס משלך. ') + 'התווים של האלמנט מוצגים חיוורים ברקע.</p>';
-    h += '<div class="fit"><label>אורך הלופ</label><div class="chips">' + [1, 2, 4, 8].map((b) => chip(n.bars === b, 'data-a="bars" data-b="' + b + '"', b)).join('') + '<span class="sub" style="align-self:center">תיבות</span></div></div>';
-    if (n.bars < 16 && hasNotes(p)) h += '<div class="row wrap"><button class="btn sm" data-a="dupLoop">להכפיל את הלופ (' + n.bars * 2 + ' תיבות)</button></div><p class="sub">לופ קצר חוזר לבד בכל חלק בשיר. צריך יותר תיבות כדי לשנות משהו בחזרה (למשל סיום אחר)? מכפילים ועורכים את החצי השני.</p>';
-    if (p.chosen && p.chosen !== n.take && !(S.busy && S.busy.id === p.id)) h += '<button class="btn sm" data-a="transcribe" style="align-self:flex-start">' + (n.take ? 'תווים מהטייק שנבחר' : 'להחליף בתווים מהטייק') + '</button>';
+    h += '<div class="fit"><label>אורך הלופ</label><div class="chips">' + [1, 2, 4, 8].map((b) => chip(n.bars === b, 'data-a="bars" data-b="' + b + '"', b)).join('') + '<span class="sub" style="align-self:center">תיבות</span>' + hl('loop') + '</div></div>';
+    if (n.bars < 16 && hasNotes(p)) h += '<div class="row wrap"><button class="btn sm" data-a="dupLoop">להכפיל את הלופ (' + n.bars * 2 + ' תיבות)</button>' + hl('dup') + '</div><p class="sub">לופ קצר חוזר לבד בכל חלק בשיר. צריך יותר תיבות כדי לשנות משהו בחזרה (למשל סיום אחר)? מכפילים ועורכים את החצי השני.</p>';
+    if (p.chosen && p.chosen !== n.take && !(S.busy && S.busy.id === p.id)) h += '<button class="btn sm" data-a="transcribe" style="align-self:flex-start">' + (S.del === 'tr' ? 'התיקונים שלך יימחקו. לחיצה נוספת מאשרת' : n.take ? 'תווים מהטייק שנבחר' : 'להחליף בתווים מהטייק') + '</button>';
     if (!n.example) h += vTranspose(p);
     if (n.raw) {
       h += '<button class="more" data-a="more" data-k="fit" aria-expanded="' + !!S.more.fit + '">' + ic(S.more.fit ? 'up' : 'down') + 'תיקון הזיהוי</button>';
       if (S.more.fit) {
         h += '<div class="blk"><p class="sub">כאן מתקנים איך ההקלטה הפכה לתווים. כל שינוי בונה את התווים מחדש מההקלטה.</p>' +
-          '<div class="lab">הקצב שזוהה בהקלטה</div><p class="sub">אם התווים לא נופלים על הפעמות, הקצב שזוהה לא מדויק. ‎÷2 ו-×2 מתקנים זיהוי של חצי או כפול מהקצב.</p><div class="row wrap"><div class="stepper"><button class="ib sm" data-a="fitBpm" data-d="-0.5" aria-label="לאט יותר">' + ic('left') + '</button><b>' + n.fit.bpm + '</b><button class="ib sm" data-a="fitBpm" data-d="0.5" aria-label="מהר יותר">' + ic('right') + '</button></div>' +
+          '<div class="lab">הקצב שזוהה בהקלטה ' + hl('fix') + '</div><p class="sub">אם התווים לא נופלים על הפעמות, הקצב שזוהה לא מדויק. ‎÷2 ו-×2 מתקנים זיהוי של חצי או כפול מהקצב.</p><div class="row wrap"><div class="stepper"><button class="ib sm" data-a="fitBpm" data-d="-0.5" aria-label="לאט יותר">' + ic('left') + '</button><b>' + n.fit.bpm + '</b><button class="ib sm" data-a="fitBpm" data-d="0.5" aria-label="מהר יותר">' + ic('right') + '</button></div>' +
           '<button class="btn sm ltr" data-a="fitMul" data-m="0.5">÷2</button><button class="btn sm ltr" data-a="fitMul" data-m="2">×2</button><button class="btn sm" data-a="fitAuto">זיהוי אוטומטי</button></div>' +
           '<div class="lab">להזיז את כל התווים</div><p class="sub">אם הכול יושב משבצת אחת מוקדם או מאוחר מדי.</p><div class="stepper"><button class="ib sm" data-a="fitOff" data-d="-1" aria-label="מוקדם יותר">' + ic('left') + '</button><span class="sub" style="direction:rtl">משבצת</span><button class="ib sm" data-a="fitOff" data-d="1" aria-label="מאוחר יותר">' + ic('right') + '</button></div>' +
-          '<label class="lab" for="sens">כמה תווים לזהות</label><p class="sub">פחות: רק הצלילים החזקים. יותר: גם צלילים חלשים, ולפעמים גם רעשים.</p><div><input type="range" id="sens" min="0" max="1" step="0.05" value="' + n.sens + '" data-c="sens" aria-label="רגישות הזיהוי"><div class="row sp sub"><span>פחות</span><span>יותר</span></div></div></div>';
+          '<div class="row"><label class="lab" for="sens" style="margin:0">כמה תווים לזהות</label>' + hl('sens') + '</div><p class="sub">פחות: רק הצלילים החזקים. יותר: גם צלילים חלשים, ולפעמים גם רעשים.</p><div><input type="range" id="sens" min="0" max="1" step="0.05" value="' + n.sens + '" data-c="sens" aria-label="רגישות הזיהוי"><div class="row sp sub"><span>פחות</span><span>יותר</span></div></div></div>';
       }
       if (S.pendingFit) h += '<div class="warn">השינוי בונה את התווים מחדש מההקלטה, והתיקונים הידניים יימחקו.<div class="row"><button class="btn sm" data-a="fitYes">לבנות מחדש</button><button class="btn sm" data-a="fitNo">לבטל</button></div></div>';
       else if (n.fit && n.fit.conf < 0.4 && !n.edited) h += '<p class="hint">הקצב בהקלטה לא יציב מספיק לזיהוי בטוח. אם התווים לא יושבים טוב, נסי טייק קצר יותר (2 עד 4 תיבות) או תקני את הקצב ב"תיקון הזיהוי".</p>';
@@ -135,31 +136,31 @@ function vPart(p) {
   else {
     const m = p.mix, pl = isPlaying('part', p.id), mates = PJ.parts.filter((q) => q.id !== p.id && hasNotes(q));
     h += '<div class="row"><button class="ib pri" style="width:64px;height:64px" data-a="playPart" aria-label="' + (pl ? 'עצירה' : 'נגן') + '">' + fic(pl ? 'stop' : 'play') + '</button><div class="grow"><div class="h3">' + esc(p.name) + ' בלופ</div><div class="sub ltr" style="text-align:right">' + PJ.bpm + ' BPM</div></div>' + soloChip() + '</div>' +
-      '<div><div class="lab">סאונד</div><div class="chips">' + Object.keys(AE.SOUNDS).map((k) => chip(p.sound === k, 'data-a="sound" data-k="' + k + '"', AE.SOUNDS[k].name, 'acc')).join('') + '</div><p class="sub" style="margin-top:6px">' + esc(AE.SOUNDS[p.sound].he) + '</p></div>' +
-      '<div><div class="lab">שכבות</div><div class="chips">' + [['kick', 'Kick'], ['hat', 'Hats'], ['clap', 'Clap'], ['bass', 'בס'], ['side', 'Sidechain']].map((x) => chip(m[x[0]], 'data-a="mix" data-k="' + x[0] + '"', x[1])).join('') + '</div>' +
+      '<div><div class="lab">סאונד ' + hl('sound') + '</div><div class="chips">' + Object.keys(AE.SOUNDS).map((k) => chip(p.sound === k, 'data-a="sound" data-k="' + k + '"', AE.SOUNDS[k].name, 'acc')).join('') + '</div><p class="sub" style="margin-top:6px">' + esc(AE.SOUNDS[p.sound].he) + '</p></div>' +
+      '<div><div class="lab">שכבות ' + hl('layers') + '</div><div class="chips">' + [['kick', 'Kick'], ['hat', 'Hats'], ['clap', 'Clap'], ['bass', 'בס'], ['side', 'Sidechain']].map((x) => chip(m[x[0]], 'data-a="mix" data-k="' + x[0] + '"', x[1])).join('') + '</div>' +
       '<p class="sub" id="mixTip" style="margin-top:6px">' + esc(TIP[S.tip || 'side']) + '</p></div>';
     if (st2) {
       if (p.role !== 'melody' && m.bass) {
-        h += '<div><div class="lab">דפוס הבס</div>';
+        h += '<div><div class="lab">דפוס הבס ' + hl('bassPat') + '</div>';
         if (p.bass.custom) h += '<div class="row wrap"><span class="tag gold">קו בס משלך</span><button class="btn sm" data-a="bassAuto">לחזור לדפוס מוכן</button><button class="btn sm" data-a="editBass">לערוך</button></div>';
         else h += '<div class="chips">' + Object.keys(NT.BASS).map((k) => chip(p.bass.pat === k, 'data-a="bassPat" data-k="' + k + '"', NT.BASS[k].name)).join('') + '<button class="btn sm" data-a="editBass">לערוך תו תו</button></div><p class="sub" style="margin-top:6px">' + NT.BASS[p.bass.pat].he + '</p>';
         h += '</div>';
       }
-      h += '<div><div class="lab">לנגן יחד עם</div>' + (mates.length ? '<div class="chips">' + mates.map((q) => chip((p.with || []).indexOf(q.id) >= 0, 'data-a="with" data-id="' + q.id + '"', esc(q.name))).join('') + '</div><p class="sub" style="margin-top:6px">כך שומעים אם שני אלמנטים מתאימים זה לזה, לפני שמשבצים אותם בשיר.</p>'
+      h += '<div><div class="lab">לנגן יחד עם ' + hl('with') + '</div>' + (mates.length ? '<div class="chips">' + mates.map((q) => chip((p.with || []).indexOf(q.id) >= 0, 'data-a="with" data-id="' + q.id + '"', esc(q.name))).join('') + '</div><p class="sub" style="margin-top:6px">כך שומעים אם שני אלמנטים מתאימים זה לזה, לפני שמשבצים אותם בשיר.</p>'
         : '<p class="sub">כשיהיה עוד אלמנט עם תווים, אפשר יהיה לשמוע אותם יחד.</p>') + '</div>' +
-        '<div><div class="lab">התפקיד בשיר</div><div class="chips">' + chip(p.role !== 'melody', 'data-a="role" data-r="chords"', 'אקורדים') + chip(p.role === 'melody', 'data-a="role" data-r="melody"', 'מלודיה') + '</div><p class="sub" style="margin-top:6px">' + (p.role === 'melody' ? 'מלודיה: קו של צליל אחד, בדרך כלל גבוה. אין לה בס משלה.' : 'אקורדים: כמה צלילים יחד. מהם נגזר גם הבס.') + '</p></div>';
+        '<div><div class="lab">התפקיד בשיר ' + hl('role') + '</div><div class="chips">' + chip(p.role !== 'melody', 'data-a="role" data-r="chords"', 'אקורדים') + chip(p.role === 'melody', 'data-a="role" data-r="melody"', 'מלודיה') + '</div><p class="sub" style="margin-top:6px">' + (p.role === 'melody' ? 'מלודיה: קו של צליל אחד, בדרך כלל גבוה. אין לה בס משלה.' : 'אקורדים: כמה צלילים יחד. מהם נגזר גם הבס.') + '</p></div>';
     }
-    h += '<div><div class="lab">עוצמה</div>' +
+    h += '<div><div class="lab">עוצמה ' + hl('vol') + '</div>' +
       '<label class="lab" for="vol">התווים של ' + esc(p.name) + '</label><input type="range" id="vol" min="0.2" max="1.6" step="0.01" value="' + p.vol + '" data-i="vol" data-c="saveEnd">' +
       '<label class="lab" for="drv">הביט (תופים)</label><input type="range" id="drv" min="0" max="1.2" step="0.01" value="' + PJ.mix.drums + '" data-i="mixv" data-k="drums" data-c="saveEnd">' +
       '<p class="sub">איך התווים יושבים מול הביט. העוצמה של הביט משותפת לכל השיר.</p></div>';
     if (stageOK(4)) {
-      h += '<div><div class="lab">אפקטים</div><div class="chips">' + chip(p.fx.rev, 'data-a="fx" data-k="rev"', 'Reverb') + chip(p.fx.del, 'data-a="fx" data-k="del"', 'Delay') + '</div><p class="sub" style="margin-top:6px">Reverb: הדהוד, מרחיק את הצליל ונותן לו חלל. Delay: הד שחוזר בקצב השיר.</p></div>';
+      h += '<div><div class="lab">אפקטים ' + hl('fx') + '</div><div class="chips">' + chip(p.fx.rev, 'data-a="fx" data-k="rev"', 'Reverb') + chip(p.fx.del, 'data-a="fx" data-k="del"', 'Delay') + '</div><p class="sub" style="margin-top:6px">Reverb: הדהוד, מרחיק את הצליל ונותן לו חלל. Delay: הד שחוזר בקצב השיר.</p></div>';
     }
     h += '<button class="more" data-a="more" data-k="tone" aria-expanded="' + !!S.more.tone + '">' + ic(S.more.tone ? 'up' : 'down') + 'פילטר וגובה</button>';
     if (S.more.tone) {
-      h += '<div><label class="lab" for="cut">פילטר: מעמום לבהיר</label><input type="range" id="cut" min="0" max="1" step="0.01" value="' + m.cut + '" data-i="cut" data-c="saveEnd"></div>' +
-        '<div class="row"><span class="lab grow" style="margin:0">גובה</span><div class="stepper"><button class="ib sm" data-a="oct" data-d="-1" aria-label="אוקטבה למטה">' + ic('down') + '</button><b>' + (p.oct > 0 ? '+' : '') + (p.oct || 0) + ' אוקטבה</b><button class="ib sm" data-a="oct" data-d="1" aria-label="אוקטבה למעלה">' + ic('up') + '</button></div></div>';
+      h += '<div><div class="row"><label class="lab" for="cut" style="margin:0">פילטר: מעמום לבהיר</label>' + hl('filter') + '</div><input type="range" id="cut" min="0" max="1" step="0.01" value="' + m.cut + '" data-i="cut" data-c="saveEnd"></div>' +
+        '<div class="row"><span class="lab grow" style="margin:0">גובה ' + hl('oct') + '</span><div class="stepper"><button class="ib sm" data-a="oct" data-d="-1" aria-label="אוקטבה למטה">' + ic('down') + '</button><b>' + (p.oct > 0 ? '+' : '') + (p.oct || 0) + ' אוקטבה</b><button class="ib sm" data-a="oct" data-d="1" aria-label="אוקטבה למעלה">' + ic('up') + '</button></div></div>';
     }
   }
   h += '</div>';
@@ -410,11 +411,12 @@ function fitChange(part, fn) {
 /* The tempo: what she played, what the song plays, and a choice. The notes are kept in beats,
    so the song tempo only changes how fast the loop plays, never which notes she played. */
 function vTempo(n) {
-  const mine = Math.round(n.fit.avg || n.fit.bpm), song = PJ.bpm, r = song / mine;
-  const opts = [mine].concat([110, 118, 124, 128].filter((v) => Math.abs(v - mine) > 3));
-  let h = '<div class="blk"><div class="lab">קצב</div><p class="sub">ניגנת בערך ב-<b class="ltr">' + mine + ' BPM</b>. השיר מתנגן ב-<b class="ltr">' + song + ' BPM</b>' +
+  const mine = Math.round(n.fit.avg || n.fit.bpm), song = PJ.bpm, r = song / mine, inRange = mine >= 80 && mine <= 140;
+  const opts = (inRange ? [mine] : []).concat([110, 118, 124, 128].filter((v) => !inRange || Math.abs(v - mine) > 3));
+  let h = '<div class="blk"><div class="lab">קצב ' + hl('tempo') + '</div><p class="sub">ניגנת בערך ב-<b class="ltr">' + mine + ' BPM</b>. השיר מתנגן ב-<b class="ltr">' + song + ' BPM</b>' +
     (Math.abs(r - 1) < 0.04 ? ', כמעט כמו שניגנת.' : r > 1 ? ', אז הלופ נשמע מהר יותר ממה שניגנת (פי <span class="ltr">' + r.toFixed(2) + '</span>).' : ', אז הלופ נשמע לאט יותר ממה שניגנת.') + '</p>' +
     '<div class="chips">' + opts.map((v) => chip(song === v, 'data-a="songBpm" data-v="' + v + '"', v === mine ? 'הקצב שלי (' + v + ')' : String(v))).join('') + '</div>' +
+    (inRange ? '' : '<p class="hint">' + (mine < 80 ? 'ניגנת לאט מאוד בשביל האוס. אם כל פעמה שלך היא בעצם שתי פעמות, לחצי ‎×2 ב"תיקון הזיהוי".' : 'ניגנת מהר מאוד בשביל האוס. אם כל שתי פעמות שלך הן בעצם פעמה אחת, לחצי ‎÷2 ב"תיקון הזיהוי".') + '</p>') +
     '<p class="sub">BPM הוא מספר הפעמות בדקה. יש קצב אחד לכל השיר. בהאוס הוא בדרך כלל בין 118 ל-128, ואפשר להתחיל בקצב שלך ולהעלות אחר כך.</p></div>';
   return h;
 }
@@ -425,7 +427,7 @@ function vTranspose(p) {
   let h = '<button class="more" data-a="more" data-k="tr" aria-expanded="' + !!open + '">' + ic(open ? 'up' : 'down') + 'סולם וטרנספוזיציה' + (tr ? ' <span class="ltr">(' + (tr > 0 ? '+' : '') + tr + ')</span>' : '') + '</button>';
   if (!open) return h;
   h += '<div class="blk"><p class="sub">טרנספוזיציה מזיזה את כל התווים של האלמנט באותו מספר חצאי טונים. זו אותה מנגינה, רק גבוהה או נמוכה יותר.</p>' +
-    (k ? '<p>הסולם של האלמנט: <b class="ltr">' + k.name + '</b> (' + k.he + ')' + (tr ? ', <span class="ltr">' + (tr > 0 ? '+' : '') + tr + '</span> חצאי טונים מהמקור' : '') + '.</p>' : '') +
+    (k ? '<p>הסולם של האלמנט: <b class="ltr">' + k.name + '</b> (' + k.he + ')' + (tr ? ', <span class="ltr">' + (tr > 0 ? '+' : '') + tr + '</span> חצאי טונים מהמקור' : '') + '. ' + hl('key') + hl('trans') + '</p>' : '') +
     '<div class="row wrap"><button class="btn sm" data-a="trans" data-d="-1">חצי טון למטה</button><button class="btn sm" data-a="trans" data-d="1">חצי טון למעלה</button>' +
     (tr ? '<button class="btn sm" data-a="trans" data-d="' + -tr + '">לחזור למקור</button>' : '') + '</div>';
   const others = PJ.parts.filter((q) => q.id !== p.id && realNotes(q));
@@ -443,4 +445,4 @@ function vTranspose(p) {
 }
 /* hear the notes alone, without drums and bass */
 const soloOver = () => (S.solo ? { kick: 0, hat: 0, clap: 0, bass: 0, side: 0 } : null);
-function soloChip() { return chip(!!S.solo, 'data-a="solo"', 'רק התווים, בלי ביט'); }
+function soloChip() { return chip(!!S.solo, 'data-a="solo"', 'רק התווים, בלי ביט') + hl('solo'); }

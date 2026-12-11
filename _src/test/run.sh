@@ -11,4 +11,7 @@ sleep 1
 NODE_PATH=$(npm root -g) node test/app-test.js
 NODE_PATH=$(npm root -g) node test/preview-test.js
 NODE_PATH=$(npm root -g) node test/cloud-test.js
+# WebKit (Safari's engine), when it is installed: npx playwright install webkit
+NODE_PATH=$(npm root -g) node test/webkit-test.js || echo 'webkit test skipped or failed'
+NODE_PATH=$(npm root -g) node test/monkey-test.js 200 7 chromium
 kill $SRV $MOCK

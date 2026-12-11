@@ -37,3 +37,8 @@ A phone web app. Chen records piano takes, selects one, changes it to notes, hea
 - Version label (home and settings) and a notice after an update. A message box ("בקשה, שאלה או משהו שלא עבד") at the bottom of every screen.
 - Cloud: a new phone starts to back up at its first tap; events already sent are not sent again (`st.sentTo`); the report tool drops duplicates.
 - `test/real-take-test.js` runs on her real project when `CHEN_FIXTURE` points to a pulled `project.json` (her data is not in the repo).
+
+## Version 8 (11 Dec 2026)
+- Explanations: a "?" next to each part of the app (`hl(key)` in `85-help.js`, texts in `HELP`); "כל ההסברים במקום אחד" opens all of them in a window, and the Learn tab has the same list.
+- Fixes from a careful check: a message is not reported as sent when the cloud backup is off; the tempo card handles a tempo outside 80 to 140 (it points to ×2 or ÷2); "notes from the starred take" asks before it replaces notes she edited; undo steps of old notes are dropped after new notes; a detection that did not finish (the app was closed) starts again at the next open.
+- Tests: `test/monkey-test.js [steps] [seed] [chromium|webkit]` (random use with checks of the project after every step), `test/webkit-test.js` (the main things in WebKit, Safari's engine; `npx playwright install webkit` first).

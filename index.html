@@ -210,6 +210,12 @@ input[type=range]{width:100%;accent-color:var(--mint);height:32px}
 .kb i.root{width:12px;height:12px;background:var(--gold);outline:2px solid #15131c}
 .bk i{background:var(--mint)}
 
+.hq{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;min-height:0;padding:0;margin-inline-start:6px;border-radius:50%;border:1px solid var(--line);background:transparent;color:var(--muted);font:700 13px/1 var(--body,inherit);vertical-align:middle;flex:none;cursor:pointer}
+.hq:active{background:var(--raise)}
+details.gl{display:block;width:100%;border-top:1px solid var(--line);padding:8px 0}
+details.gl summary{display:list-item;cursor:pointer;font-weight:600}
+details.gl p{display:block;margin-top:6px}
+
 </style>
 </head>
 <body>
@@ -231,7 +237,7 @@ input[type=range]{width:100%;accent-color:var(--mint);height:32px}
 <script src="drums.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '7';
+const APP_VERSION = '8';
 const BUILD_CLOUD = "https://chen-track-default-rtdb.europe-west1.firebasedatabase.app";
 /* 10-notes.js */
 /* Pure note logic: clean-up of transcribed notes, tempo fit, grid, timeline events, MIDI.
@@ -1747,7 +1753,7 @@ function cloudStatus() {
 }
 function vCloud() {
   if (!cloudReady()) return '';
-  let h = '<div><div class="lab">גיבוי בענן</div><p class="sub" id="clStatus">' + cloudStatus() + '</p>';
+  let h = '<div><div class="lab">גיבוי בענן ' + hl('cloud') + '</div><p class="sub" id="clStatus">' + cloudStatus() + '</p>';
   if (cloudOn()) {
     h += '<div class="row wrap" style="margin-top:8px"><button class="btn sm" data-a="cloudNow">לגבות עכשיו</button><button class="btn sm" data-a="cloudOff">לכבות</button></div>' +
       '<p class="sub" style="margin-top:8px">קוד הגיבוי, לשחזור בטלפון אחר: <b class="ltr" style="user-select:all;-webkit-user-select:all;letter-spacing:.04em;white-space:nowrap">' + esc(CL.st.code.replace(/(.{4})(?=.)/g, '$1 ')) + '</b></p>';
@@ -1828,7 +1834,7 @@ function render() {
   else if (S.lesson) { sc.hidden = false; $('#screenIn').innerHTML = vLesson(S.lesson) + fbLink(); }
   else { sc.hidden = true; $('#screenIn').innerHTML = ''; }
   document.body.style.overflow = sc.hidden ? '' : 'hidden';
-  $('#modal').innerHTML = S.modal === 'settings' ? vSettings() : S.modal === 'fb' ? vFeedback() : '';
+  $('#modal').innerHTML = S.modal === 'settings' ? vSettings() : S.modal === 'fb' ? vFeedback() : S.modal === 'help' ? vHelp() : '';
   $('#modal').hidden = !S.modal;
   renderNoteBar();
   drawAll();
@@ -1877,7 +1883,7 @@ function vPath() {
     const n = i + 1;
     h += '<div class="pstep' + (n < st ? ' done' : n === st ? ' now' : '') + '" role="listitem"><span class="pn">' + (n < st ? ic('check') : n) + '</span><span class="pl">' + x.t + '</span></div>';
   });
-  h += '</div><div class="row sp"><span class="h3">שלב ' + st + ': ' + STAGES[st - 1].t + '</span><span class="sub">' + sp.d + ' מתוך ' + sp.n + '</span></div>';
+  h += '</div><div class="row sp"><span class="h3">שלב ' + st + ': ' + STAGES[st - 1].t + ' ' + hl('stages') + '</span><span class="sub">' + sp.d + ' מתוך ' + sp.n + '</span></div>';
   if (ns) h += '<p>' + esc(ns.t) + '</p><div class="row wrap"><button class="btn pri grow" data-a="go" data-go="' + esc(ns.go) + '">' + esc(ns.b) + '</button>' + (ns.manual ? '<button class="btn" data-a="task" data-id="' + ns.id + '">' + ic('check') + 'עשיתי את זה</button>' : '') + '</div>';
   else h += '<p>' + (st < 4 ? 'כל המשימות של השלב הזה הושלמו.' : 'כל המשימות הושלמו. השיר מוכן.') + '</p>';
   if (st < 4 && !ns) h += '<button class="btn pri" data-a="stageUp">לפתוח את שלב ' + (st + 1) + ': ' + STAGES[st].t + '</button>';
@@ -1933,12 +1939,12 @@ function drawThumb(c, part) {
 function vSettings() {
   return '<div class="box" role="dialog" aria-label="הגדרות"><div class="row sp"><span class="h2">הגדרות השיר</span><span class="sub ver">גרסה ' + APP_VERSION + '</span><button class="ib sm" data-a="closeModal" aria-label="סגירה">' + ic('x') + '</button></div>' +
     '<div><div class="lab">שם השיר</div><input type="text" id="setName" data-c="setName" value="' + esc(PJ.name) + '" maxlength="40"></div>' +
-    '<div><div class="lab">BPM (מהירות). האוס נמצא בדרך כלל בין 120 ל-128.</div><div class="stepper"><button class="ib sm" data-a="bpm" data-d="-1" aria-label="פחות">' + ic('left') + '</button><b id="bpmVal">' + PJ.bpm + '</b><button class="ib sm" data-a="bpm" data-d="1" aria-label="יותר">' + ic('right') + '</button></div></div>' +
-    '<div><div class="lab">דדליין</div><input type="date" id="setDl" data-c="setDl" value="' + esc(PJ.deadline) + '"></div>' +
+    '<div><div class="lab">BPM (מהירות). האוס נמצא בדרך כלל בין 118 ל-128. ' + hl('bpmSet') + '</div><div class="stepper"><button class="ib sm" data-a="bpm" data-d="-1" aria-label="פחות">' + ic('left') + '</button><b id="bpmVal">' + PJ.bpm + '</b><button class="ib sm" data-a="bpm" data-d="1" aria-label="יותר">' + ic('right') + '</button></div></div>' +
+    '<div><div class="lab">דדליין ' + hl('deadline') + '</div><input type="date" id="setDl" data-c="setDl" value="' + esc(PJ.deadline) + '"></div>' +
     (stageOK(4) ? '' : '<div><button class="btn sm" data-a="allTools">להציג את כל הכלים עכשיו</button><p class="sub" style="margin-top:6px">הכלים נפתחים שלב אחרי שלב. אפשר לדלג ולפתוח את כולם.</p></div>') +
     vCloud() +
     '<p class="sub">' + (DB.ok() ? (cloudOn() ? 'הכול נשמר במכשיר, ועותק בענן. ' : 'הכול נשמר במכשיר הזה. ') + 'גיבוי לקובץ שומר את השיר וההקלטות כקובץ אחד.' : 'השמירה לא פעילה בדפדפן הזה.') + '</p>' +
-    (PREVIEW ? '' : '<div class="row wrap"><button class="btn sm" data-a="backup">' + ic('dl') + 'גיבוי לקובץ</button><label class="btn sm">' + ic('file') + 'שחזור מגיבוי<input type="file" accept=".json,application/json" data-c="restore" hidden></label></div>') +
+    (PREVIEW ? '' : '<div class="row wrap">' + hl('backup') + '<button class="btn sm" data-a="backup">' + ic('dl') + 'גיבוי לקובץ</button><label class="btn sm">' + ic('file') + 'שחזור מגיבוי<input type="file" accept=".json,application/json" data-c="restore" hidden></label></div>') +
     '<button class="btn sm" data-a="reset" style="color:var(--bad);border-color:var(--bad)">' + (S.del === 'reset' ? 'בטוח? הכול יימחק. לחיצה נוספת מאשרת' : 'להתחיל שיר חדש מאפס') + '</button></div>';
 }
 function b64(ab) { const u = new Uint8Array(ab); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
@@ -2008,7 +2014,7 @@ function vPart(p) {
   if (S.del === 'part') h += '<p class="warn">למחוק את "' + esc(p.name) + '" עם כל ההקלטות שלו? לחיצה נוספת על הפח מוחקת.</p>';
 
   /* 1 */
-  h += '<div class="step"><span class="n">1</span><span class="t">להקליט ולבחור</span></div><div class="card">';
+  h += '<div class="step"><span class="n">1</span><span class="t">להקליט ולבחור</span>' + hl('rec') + '</div><div class="card">';
   if (!PREVIEW && REC.supported()) {
     h += '<div class="recbox"><button class="rec' + (recHere ? ' live' : '') + '" data-a="rec" aria-label="' + (recHere ? 'עצירת ההקלטה' : 'הקלטה') + '">' + (recHere ? fic('stop') : ic('mic')) + '</button><div class="grow">' +
       (recHere ? '<div class="clock" id="recClock">0:00</div><div class="meter"><i id="recMeter"></i></div>'
@@ -2030,14 +2036,14 @@ function vPart(p) {
         '<button class="ib sm' + (S.del === t.id ? ' bad' : '') + '" data-a="delTake" data-id="' + t.id + '" aria-label="מחיקת הטייק">' + ic('trash') + '</button></div></div>';
     }
     h += '</div>';
-    if (!p.chosen) h += '<p class="hint">האזיני לגרסאות וסמני בכוכב את <b>הטובה ביותר</b>. רק היא תהפוך לתווים.</p>';
-    else if (p.takes.length > 1) h += '<p class="sub">הכוכב מסמן את הגרסה שהופכת לתווים. אפשר להעביר אותו לטייק אחר.</p>';
+    if (!p.chosen) h += '<p class="hint">האזיני לגרסאות וסמני בכוכב את <b>הטובה ביותר</b>. רק היא תהפוך לתווים. ' + hl('takes') + '</p>';
+    else if (p.takes.length > 1) h += '<p class="sub">הכוכב מסמן את הגרסה שהופכת לתווים. אפשר להעביר אותו לטייק אחר. ' + hl('takes') + '</p>';
   }
   h += '</div>';
 
   /* 2 */
   const n = p.notes, ok2 = !!p.chosen || hasGrid(p) || st2, bassL = hasGrid(p) && onBass(p);
-  h += '<div class="step' + (ok2 ? '' : ' off') + '"><span class="n">2</span><span class="t">תווים</span></div><div class="card" id="notesCard">';
+  h += '<div class="step' + (ok2 ? '' : ' off') + '"><span class="n">2</span><span class="t">תווים</span>' + hl('detect') + '</div><div class="card" id="notesCard">';
   if (busy) {
     h += '<div class="h3" id="busyMsg">' + (busy.stage === 'load' ? 'טוען את מזהה התווים…' : 'מזהה תווים…') + '</div><div class="bar"><i id="busyBar" style="width:' + Math.round(busy.p * 100) + '%"></i></div><p class="sub">זה רץ ברקע. אפשר להמשיך לעבוד או לצאת מהמסך, ותופיע הודעה כשהתווים מוכנים.</p>';
   } else if (DET.q.includes(p.id)) {
@@ -2053,7 +2059,7 @@ function vPart(p) {
     if (n.fit && !n.example) h += vTempo(n);
     if (st2) {
       const k = songKey();
-      h += '<div class="chips">' + chip(S.mode === 'edit', 'data-a="mode" data-m="edit"', 'עריכה', 'acc') + (bassL ? '' : chip(S.mode === 'pads', 'data-a="mode" data-m="pads"', 'כפתורי אקורדים', 'acc')) + chip(S.mode === 'keys', 'data-a="mode" data-m="keys"', 'מקלדת', 'acc') + '</div>';
+      h += '<div class="chips">' + chip(S.mode === 'edit', 'data-a="mode" data-m="edit"', 'עריכה', 'acc') + (bassL ? '' : chip(S.mode === 'pads', 'data-a="mode" data-m="pads"', 'כפתורי אקורדים', 'acc')) + chip(S.mode === 'keys', 'data-a="mode" data-m="keys"', 'מקלדת', 'acc') + hl('modes') + '</div>';
       if (p.role !== 'melody' && hasNotes(p)) h += '<div class="row"><span class="lab" style="margin:0">מה עורכים</span><div class="chips">' + chip(!bassL, 'data-a="layer" data-l="notes"', 'תווים') + chip(bassL, 'data-a="layer" data-l="bass"', 'בס') + '</div></div>';
       if (k) h += '<p class="sub">הסולם כנראה <b class="ltr">' + k.name + '</b> (' + k.he + '). הנקודות במקלדת מסמנות את הצלילים שלו.</p>';
     }
@@ -2067,20 +2073,21 @@ function vPart(p) {
     if (st2 && S.mode !== 'edit') h += '<div class="lamps" id="lamps" aria-hidden="true"><i></i><i></i><i></i><i></i></div>';
     if (st2 && S.mode === 'pads' && !bassL) h += vPads();
     else if (st2 && S.mode === 'keys') h += vKeys(p, bassL);
-    else h += '<p class="sub">לחיצה על תו בוחרת אותו. לחיצה על משבצת ריקה מוסיפה תו. כל משבצת היא 1/16.</p>';
+    else h += '<p class="sub">לחיצה על תו בוחרת אותו. לחיצה על משבצת ריקה מוסיפה תו. כל משבצת היא 1/16. ' + hl('roll') + hl('grid') + '</p>';
+    if (st2 && S.mode !== 'edit') h += '<p class="sub">"הקלטה" כותבת את מה שמנגנים לתוך הלופ. ' + hl('recLoop') + '</p>';
     if (bassL) h += '<p class="sub">' + (p.bass.custom ? 'זה קו בס שערכת בעצמך. ' : 'זה הבס שנגזר מהאקורדים. שינוי ראשון הופך אותו לקו בס משלך. ') + 'התווים של האלמנט מוצגים חיוורים ברקע.</p>';
-    h += '<div class="fit"><label>אורך הלופ</label><div class="chips">' + [1, 2, 4, 8].map((b) => chip(n.bars === b, 'data-a="bars" data-b="' + b + '"', b)).join('') + '<span class="sub" style="align-self:center">תיבות</span></div></div>';
-    if (n.bars < 16 && hasNotes(p)) h += '<div class="row wrap"><button class="btn sm" data-a="dupLoop">להכפיל את הלופ (' + n.bars * 2 + ' תיבות)</button></div><p class="sub">לופ קצר חוזר לבד בכל חלק בשיר. צריך יותר תיבות כדי לשנות משהו בחזרה (למשל סיום אחר)? מכפילים ועורכים את החצי השני.</p>';
-    if (p.chosen && p.chosen !== n.take && !(S.busy && S.busy.id === p.id)) h += '<button class="btn sm" data-a="transcribe" style="align-self:flex-start">' + (n.take ? 'תווים מהטייק שנבחר' : 'להחליף בתווים מהטייק') + '</button>';
+    h += '<div class="fit"><label>אורך הלופ</label><div class="chips">' + [1, 2, 4, 8].map((b) => chip(n.bars === b, 'data-a="bars" data-b="' + b + '"', b)).join('') + '<span class="sub" style="align-self:center">תיבות</span>' + hl('loop') + '</div></div>';
+    if (n.bars < 16 && hasNotes(p)) h += '<div class="row wrap"><button class="btn sm" data-a="dupLoop">להכפיל את הלופ (' + n.bars * 2 + ' תיבות)</button>' + hl('dup') + '</div><p class="sub">לופ קצר חוזר לבד בכל חלק בשיר. צריך יותר תיבות כדי לשנות משהו בחזרה (למשל סיום אחר)? מכפילים ועורכים את החצי השני.</p>';
+    if (p.chosen && p.chosen !== n.take && !(S.busy && S.busy.id === p.id)) h += '<button class="btn sm" data-a="transcribe" style="align-self:flex-start">' + (S.del === 'tr' ? 'התיקונים שלך יימחקו. לחיצה נוספת מאשרת' : n.take ? 'תווים מהטייק שנבחר' : 'להחליף בתווים מהטייק') + '</button>';
     if (!n.example) h += vTranspose(p);
     if (n.raw) {
       h += '<button class="more" data-a="more" data-k="fit" aria-expanded="' + !!S.more.fit + '">' + ic(S.more.fit ? 'up' : 'down') + 'תיקון הזיהוי</button>';
       if (S.more.fit) {
         h += '<div class="blk"><p class="sub">כאן מתקנים איך ההקלטה הפכה לתווים. כל שינוי בונה את התווים מחדש מההקלטה.</p>' +
-          '<div class="lab">הקצב שזוהה בהקלטה</div><p class="sub">אם התווים לא נופלים על הפעמות, הקצב שזוהה לא מדויק. ‎÷2 ו-×2 מתקנים זיהוי של חצי או כפול מהקצב.</p><div class="row wrap"><div class="stepper"><button class="ib sm" data-a="fitBpm" data-d="-0.5" aria-label="לאט יותר">' + ic('left') + '</button><b>' + n.fit.bpm + '</b><button class="ib sm" data-a="fitBpm" data-d="0.5" aria-label="מהר יותר">' + ic('right') + '</button></div>' +
+          '<div class="lab">הקצב שזוהה בהקלטה ' + hl('fix') + '</div><p class="sub">אם התווים לא נופלים על הפעמות, הקצב שזוהה לא מדויק. ‎÷2 ו-×2 מתקנים זיהוי של חצי או כפול מהקצב.</p><div class="row wrap"><div class="stepper"><button class="ib sm" data-a="fitBpm" data-d="-0.5" aria-label="לאט יותר">' + ic('left') + '</button><b>' + n.fit.bpm + '</b><button class="ib sm" data-a="fitBpm" data-d="0.5" aria-label="מהר יותר">' + ic('right') + '</button></div>' +
           '<button class="btn sm ltr" data-a="fitMul" data-m="0.5">÷2</button><button class="btn sm ltr" data-a="fitMul" data-m="2">×2</button><button class="btn sm" data-a="fitAuto">זיהוי אוטומטי</button></div>' +
           '<div class="lab">להזיז את כל התווים</div><p class="sub">אם הכול יושב משבצת אחת מוקדם או מאוחר מדי.</p><div class="stepper"><button class="ib sm" data-a="fitOff" data-d="-1" aria-label="מוקדם יותר">' + ic('left') + '</button><span class="sub" style="direction:rtl">משבצת</span><button class="ib sm" data-a="fitOff" data-d="1" aria-label="מאוחר יותר">' + ic('right') + '</button></div>' +
-          '<label class="lab" for="sens">כמה תווים לזהות</label><p class="sub">פחות: רק הצלילים החזקים. יותר: גם צלילים חלשים, ולפעמים גם רעשים.</p><div><input type="range" id="sens" min="0" max="1" step="0.05" value="' + n.sens + '" data-c="sens" aria-label="רגישות הזיהוי"><div class="row sp sub"><span>פחות</span><span>יותר</span></div></div></div>';
+          '<div class="row"><label class="lab" for="sens" style="margin:0">כמה תווים לזהות</label>' + hl('sens') + '</div><p class="sub">פחות: רק הצלילים החזקים. יותר: גם צלילים חלשים, ולפעמים גם רעשים.</p><div><input type="range" id="sens" min="0" max="1" step="0.05" value="' + n.sens + '" data-c="sens" aria-label="רגישות הזיהוי"><div class="row sp sub"><span>פחות</span><span>יותר</span></div></div></div>';
       }
       if (S.pendingFit) h += '<div class="warn">השינוי בונה את התווים מחדש מההקלטה, והתיקונים הידניים יימחקו.<div class="row"><button class="btn sm" data-a="fitYes">לבנות מחדש</button><button class="btn sm" data-a="fitNo">לבטל</button></div></div>';
       else if (n.fit && n.fit.conf < 0.4 && !n.edited) h += '<p class="hint">הקצב בהקלטה לא יציב מספיק לזיהוי בטוח. אם התווים לא יושבים טוב, נסי טייק קצר יותר (2 עד 4 תיבות) או תקני את הקצב ב"תיקון הזיהוי".</p>';
@@ -2094,31 +2101,31 @@ function vPart(p) {
   else {
     const m = p.mix, pl = isPlaying('part', p.id), mates = PJ.parts.filter((q) => q.id !== p.id && hasNotes(q));
     h += '<div class="row"><button class="ib pri" style="width:64px;height:64px" data-a="playPart" aria-label="' + (pl ? 'עצירה' : 'נגן') + '">' + fic(pl ? 'stop' : 'play') + '</button><div class="grow"><div class="h3">' + esc(p.name) + ' בלופ</div><div class="sub ltr" style="text-align:right">' + PJ.bpm + ' BPM</div></div>' + soloChip() + '</div>' +
-      '<div><div class="lab">סאונד</div><div class="chips">' + Object.keys(AE.SOUNDS).map((k) => chip(p.sound === k, 'data-a="sound" data-k="' + k + '"', AE.SOUNDS[k].name, 'acc')).join('') + '</div><p class="sub" style="margin-top:6px">' + esc(AE.SOUNDS[p.sound].he) + '</p></div>' +
-      '<div><div class="lab">שכבות</div><div class="chips">' + [['kick', 'Kick'], ['hat', 'Hats'], ['clap', 'Clap'], ['bass', 'בס'], ['side', 'Sidechain']].map((x) => chip(m[x[0]], 'data-a="mix" data-k="' + x[0] + '"', x[1])).join('') + '</div>' +
+      '<div><div class="lab">סאונד ' + hl('sound') + '</div><div class="chips">' + Object.keys(AE.SOUNDS).map((k) => chip(p.sound === k, 'data-a="sound" data-k="' + k + '"', AE.SOUNDS[k].name, 'acc')).join('') + '</div><p class="sub" style="margin-top:6px">' + esc(AE.SOUNDS[p.sound].he) + '</p></div>' +
+      '<div><div class="lab">שכבות ' + hl('layers') + '</div><div class="chips">' + [['kick', 'Kick'], ['hat', 'Hats'], ['clap', 'Clap'], ['bass', 'בס'], ['side', 'Sidechain']].map((x) => chip(m[x[0]], 'data-a="mix" data-k="' + x[0] + '"', x[1])).join('') + '</div>' +
       '<p class="sub" id="mixTip" style="margin-top:6px">' + esc(TIP[S.tip || 'side']) + '</p></div>';
     if (st2) {
       if (p.role !== 'melody' && m.bass) {
-        h += '<div><div class="lab">דפוס הבס</div>';
+        h += '<div><div class="lab">דפוס הבס ' + hl('bassPat') + '</div>';
         if (p.bass.custom) h += '<div class="row wrap"><span class="tag gold">קו בס משלך</span><button class="btn sm" data-a="bassAuto">לחזור לדפוס מוכן</button><button class="btn sm" data-a="editBass">לערוך</button></div>';
         else h += '<div class="chips">' + Object.keys(NT.BASS).map((k) => chip(p.bass.pat === k, 'data-a="bassPat" data-k="' + k + '"', NT.BASS[k].name)).join('') + '<button class="btn sm" data-a="editBass">לערוך תו תו</button></div><p class="sub" style="margin-top:6px">' + NT.BASS[p.bass.pat].he + '</p>';
         h += '</div>';
       }
-      h += '<div><div class="lab">לנגן יחד עם</div>' + (mates.length ? '<div class="chips">' + mates.map((q) => chip((p.with || []).indexOf(q.id) >= 0, 'data-a="with" data-id="' + q.id + '"', esc(q.name))).join('') + '</div><p class="sub" style="margin-top:6px">כך שומעים אם שני אלמנטים מתאימים זה לזה, לפני שמשבצים אותם בשיר.</p>'
+      h += '<div><div class="lab">לנגן יחד עם ' + hl('with') + '</div>' + (mates.length ? '<div class="chips">' + mates.map((q) => chip((p.with || []).indexOf(q.id) >= 0, 'data-a="with" data-id="' + q.id + '"', esc(q.name))).join('') + '</div><p class="sub" style="margin-top:6px">כך שומעים אם שני אלמנטים מתאימים זה לזה, לפני שמשבצים אותם בשיר.</p>'
         : '<p class="sub">כשיהיה עוד אלמנט עם תווים, אפשר יהיה לשמוע אותם יחד.</p>') + '</div>' +
-        '<div><div class="lab">התפקיד בשיר</div><div class="chips">' + chip(p.role !== 'melody', 'data-a="role" data-r="chords"', 'אקורדים') + chip(p.role === 'melody', 'data-a="role" data-r="melody"', 'מלודיה') + '</div><p class="sub" style="margin-top:6px">' + (p.role === 'melody' ? 'מלודיה: קו של צליל אחד, בדרך כלל גבוה. אין לה בס משלה.' : 'אקורדים: כמה צלילים יחד. מהם נגזר גם הבס.') + '</p></div>';
+        '<div><div class="lab">התפקיד בשיר ' + hl('role') + '</div><div class="chips">' + chip(p.role !== 'melody', 'data-a="role" data-r="chords"', 'אקורדים') + chip(p.role === 'melody', 'data-a="role" data-r="melody"', 'מלודיה') + '</div><p class="sub" style="margin-top:6px">' + (p.role === 'melody' ? 'מלודיה: קו של צליל אחד, בדרך כלל גבוה. אין לה בס משלה.' : 'אקורדים: כמה צלילים יחד. מהם נגזר גם הבס.') + '</p></div>';
     }
-    h += '<div><div class="lab">עוצמה</div>' +
+    h += '<div><div class="lab">עוצמה ' + hl('vol') + '</div>' +
       '<label class="lab" for="vol">התווים של ' + esc(p.name) + '</label><input type="range" id="vol" min="0.2" max="1.6" step="0.01" value="' + p.vol + '" data-i="vol" data-c="saveEnd">' +
       '<label class="lab" for="drv">הביט (תופים)</label><input type="range" id="drv" min="0" max="1.2" step="0.01" value="' + PJ.mix.drums + '" data-i="mixv" data-k="drums" data-c="saveEnd">' +
       '<p class="sub">איך התווים יושבים מול הביט. העוצמה של הביט משותפת לכל השיר.</p></div>';
     if (stageOK(4)) {
-      h += '<div><div class="lab">אפקטים</div><div class="chips">' + chip(p.fx.rev, 'data-a="fx" data-k="rev"', 'Reverb') + chip(p.fx.del, 'data-a="fx" data-k="del"', 'Delay') + '</div><p class="sub" style="margin-top:6px">Reverb: הדהוד, מרחיק את הצליל ונותן לו חלל. Delay: הד שחוזר בקצב השיר.</p></div>';
+      h += '<div><div class="lab">אפקטים ' + hl('fx') + '</div><div class="chips">' + chip(p.fx.rev, 'data-a="fx" data-k="rev"', 'Reverb') + chip(p.fx.del, 'data-a="fx" data-k="del"', 'Delay') + '</div><p class="sub" style="margin-top:6px">Reverb: הדהוד, מרחיק את הצליל ונותן לו חלל. Delay: הד שחוזר בקצב השיר.</p></div>';
     }
     h += '<button class="more" data-a="more" data-k="tone" aria-expanded="' + !!S.more.tone + '">' + ic(S.more.tone ? 'up' : 'down') + 'פילטר וגובה</button>';
     if (S.more.tone) {
-      h += '<div><label class="lab" for="cut">פילטר: מעמום לבהיר</label><input type="range" id="cut" min="0" max="1" step="0.01" value="' + m.cut + '" data-i="cut" data-c="saveEnd"></div>' +
-        '<div class="row"><span class="lab grow" style="margin:0">גובה</span><div class="stepper"><button class="ib sm" data-a="oct" data-d="-1" aria-label="אוקטבה למטה">' + ic('down') + '</button><b>' + (p.oct > 0 ? '+' : '') + (p.oct || 0) + ' אוקטבה</b><button class="ib sm" data-a="oct" data-d="1" aria-label="אוקטבה למעלה">' + ic('up') + '</button></div></div>';
+      h += '<div><div class="row"><label class="lab" for="cut" style="margin:0">פילטר: מעמום לבהיר</label>' + hl('filter') + '</div><input type="range" id="cut" min="0" max="1" step="0.01" value="' + m.cut + '" data-i="cut" data-c="saveEnd"></div>' +
+        '<div class="row"><span class="lab grow" style="margin:0">גובה ' + hl('oct') + '</span><div class="stepper"><button class="ib sm" data-a="oct" data-d="-1" aria-label="אוקטבה למטה">' + ic('down') + '</button><b>' + (p.oct > 0 ? '+' : '') + (p.oct || 0) + ' אוקטבה</b><button class="ib sm" data-a="oct" data-d="1" aria-label="אוקטבה למעלה">' + ic('up') + '</button></div></div>';
     }
   }
   h += '</div>';
@@ -2369,11 +2376,12 @@ function fitChange(part, fn) {
 /* The tempo: what she played, what the song plays, and a choice. The notes are kept in beats,
    so the song tempo only changes how fast the loop plays, never which notes she played. */
 function vTempo(n) {
-  const mine = Math.round(n.fit.avg || n.fit.bpm), song = PJ.bpm, r = song / mine;
-  const opts = [mine].concat([110, 118, 124, 128].filter((v) => Math.abs(v - mine) > 3));
-  let h = '<div class="blk"><div class="lab">קצב</div><p class="sub">ניגנת בערך ב-<b class="ltr">' + mine + ' BPM</b>. השיר מתנגן ב-<b class="ltr">' + song + ' BPM</b>' +
+  const mine = Math.round(n.fit.avg || n.fit.bpm), song = PJ.bpm, r = song / mine, inRange = mine >= 80 && mine <= 140;
+  const opts = (inRange ? [mine] : []).concat([110, 118, 124, 128].filter((v) => !inRange || Math.abs(v - mine) > 3));
+  let h = '<div class="blk"><div class="lab">קצב ' + hl('tempo') + '</div><p class="sub">ניגנת בערך ב-<b class="ltr">' + mine + ' BPM</b>. השיר מתנגן ב-<b class="ltr">' + song + ' BPM</b>' +
     (Math.abs(r - 1) < 0.04 ? ', כמעט כמו שניגנת.' : r > 1 ? ', אז הלופ נשמע מהר יותר ממה שניגנת (פי <span class="ltr">' + r.toFixed(2) + '</span>).' : ', אז הלופ נשמע לאט יותר ממה שניגנת.') + '</p>' +
     '<div class="chips">' + opts.map((v) => chip(song === v, 'data-a="songBpm" data-v="' + v + '"', v === mine ? 'הקצב שלי (' + v + ')' : String(v))).join('') + '</div>' +
+    (inRange ? '' : '<p class="hint">' + (mine < 80 ? 'ניגנת לאט מאוד בשביל האוס. אם כל פעמה שלך היא בעצם שתי פעמות, לחצי ‎×2 ב"תיקון הזיהוי".' : 'ניגנת מהר מאוד בשביל האוס. אם כל שתי פעמות שלך הן בעצם פעמה אחת, לחצי ‎÷2 ב"תיקון הזיהוי".') + '</p>') +
     '<p class="sub">BPM הוא מספר הפעמות בדקה. יש קצב אחד לכל השיר. בהאוס הוא בדרך כלל בין 118 ל-128, ואפשר להתחיל בקצב שלך ולהעלות אחר כך.</p></div>';
   return h;
 }
@@ -2384,7 +2392,7 @@ function vTranspose(p) {
   let h = '<button class="more" data-a="more" data-k="tr" aria-expanded="' + !!open + '">' + ic(open ? 'up' : 'down') + 'סולם וטרנספוזיציה' + (tr ? ' <span class="ltr">(' + (tr > 0 ? '+' : '') + tr + ')</span>' : '') + '</button>';
   if (!open) return h;
   h += '<div class="blk"><p class="sub">טרנספוזיציה מזיזה את כל התווים של האלמנט באותו מספר חצאי טונים. זו אותה מנגינה, רק גבוהה או נמוכה יותר.</p>' +
-    (k ? '<p>הסולם של האלמנט: <b class="ltr">' + k.name + '</b> (' + k.he + ')' + (tr ? ', <span class="ltr">' + (tr > 0 ? '+' : '') + tr + '</span> חצאי טונים מהמקור' : '') + '.</p>' : '') +
+    (k ? '<p>הסולם של האלמנט: <b class="ltr">' + k.name + '</b> (' + k.he + ')' + (tr ? ', <span class="ltr">' + (tr > 0 ? '+' : '') + tr + '</span> חצאי טונים מהמקור' : '') + '. ' + hl('key') + hl('trans') + '</p>' : '') +
     '<div class="row wrap"><button class="btn sm" data-a="trans" data-d="-1">חצי טון למטה</button><button class="btn sm" data-a="trans" data-d="1">חצי טון למעלה</button>' +
     (tr ? '<button class="btn sm" data-a="trans" data-d="' + -tr + '">לחזור למקור</button>' : '') + '</div>';
   const others = PJ.parts.filter((q) => q.id !== p.id && realNotes(q));
@@ -2402,7 +2410,7 @@ function vTranspose(p) {
 }
 /* hear the notes alone, without drums and bass */
 const soloOver = () => (S.solo ? { kick: 0, hat: 0, clap: 0, bass: 0, side: 0 } : null);
-function soloChip() { return chip(!!S.solo, 'data-a="solo"', 'רק התווים, בלי ביט'); }
+function soloChip() { return chip(!!S.solo, 'data-a="solo"', 'רק התווים, בלי ביט') + hl('solo'); }
 
 /* 70-song.js */
 /* The structure of the track: sections in order, what plays in each, transitions, the mix, export. */
@@ -2422,15 +2430,15 @@ function vSong() {
     h += '<div class="sec" data-sec="' + s.id + '"><button class="hd" data-a="openSec" data-id="' + s.id + '" aria-expanded="' + open + '"><span class="dot t-' + s.type + '"></span><span class="nm ltr">' + T.name + '</span><span class="sub grow">' + T.he + ' · ' + s.bars + ' תיבות' + (ps.length ? ' · ' + ps.map((p) => esc(p.name)).join(' + ') : '') + '</span>' + ic(open ? 'up' : 'down') + '</button>';
     if (open) {
       const out = s.type === 'outro';
-      h += '<div class="bd"><div><div class="lab">סוג החלק</div><div class="chips">' + Object.keys(NT.TYPES).map((k) => chip(s.type === k, 'data-a="secType" data-id="' + s.id + '" data-k="' + k + '"', NT.TYPES[k].name, 'acc ltr')).join('') + '</div><p class="sub" style="margin-top:6px">' + SEC_TIP[s.type] + '</p></div>' +
+      h += '<div class="bd"><div><div class="lab">סוג החלק ' + hl('sections') + '</div><div class="chips">' + Object.keys(NT.TYPES).map((k) => chip(s.type === k, 'data-a="secType" data-id="' + s.id + '" data-k="' + k + '"', NT.TYPES[k].name, 'acc ltr')).join('') + '</div><p class="sub" style="margin-top:6px">' + SEC_TIP[s.type] + '</p></div>' +
         '<div><div class="lab">אורך בתיבות</div><div class="chips">' + [4, 8, 16, 32].map((b) => chip(s.bars === b, 'data-a="secBars" data-id="' + s.id + '" data-b="' + b + '"', b)).join('') + '</div></div>' +
         '<div><div class="lab">מה מתנגן (אפשר כמה יחד)</div><div class="chips">' + PJ.parts.map((p) => chip((s.parts || []).indexOf(p.id) >= 0, 'data-a="secPart" data-id="' + s.id + '" data-p="' + p.id + '"', esc(p.name) + (hasNotes(p) ? '' : ' (אין תווים)'))).join('') + '</div>' +
         '<div class="chips" style="margin-top:8px">' + chip(s.soft, 'data-a="secSoft" data-id="' + s.id + '"', 'אקורדים בסאונד רך (Pad)') + '</div></div>' +
-        '<div><div class="lab">שכבות</div><div class="chips">' + [['kick', 'Kick'], ['hat', 'Hats'], ['clap', 'Clap'], ['bass', 'בס']].map((x) => chip(s[x[0]], 'data-a="secLayer" data-id="' + s.id + '" data-k="' + x[0] + '"', x[1])).join('') + '</div></div>';
+        '<div><div class="lab">שכבות ' + hl('secLayers') + '</div><div class="chips">' + [['kick', 'Kick'], ['hat', 'Hats'], ['clap', 'Clap'], ['bass', 'בס']].map((x) => chip(s[x[0]], 'data-a="secLayer" data-id="' + s.id + '" data-k="' + x[0] + '"', x[1])).join('') + '</div></div>';
       if (st3) {
-        h += '<div><div class="lab">איך החלק מתפתח</div><div class="chips">' + chip(s.grad, 'data-a="secGrad" data-id="' + s.id + '"', out ? 'יציאה הדרגתית' : 'כניסה הדרגתית') + '</div><p class="sub" style="margin-top:6px">' +
+        h += '<div><div class="lab">איך החלק מתפתח ' + hl('grad') + '</div><div class="chips">' + chip(s.grad, 'data-a="secGrad" data-id="' + s.id + '"', out ? 'יציאה הדרגתית' : 'כניסה הדרגתית') + '</div><p class="sub" style="margin-top:6px">' +
           (out ? 'השכבות יוצאות אחת אחת: קודם בס ו-clap, אחר כך hats, וה-kick נשאר עד הסוף.' : 'השכבות נכנסות אחת אחת: קודם kick, ברבע החלק hats, בחצי clap ובס. כך החלק נבנה במקום להתחיל מלא.') + '</p></div>' +
-          '<div><div class="lab">מעבר בסוף החלק</div><div class="chips">' + chip(E.fill, 'data-a="secEnd" data-id="' + s.id + '" data-k="fill"', 'Fill') + chip(E.nokick, 'data-a="secEnd" data-id="' + s.id + '" data-k="nokick"', 'תיבה בלי kick') + chip(E.riser, 'data-a="secEnd" data-id="' + s.id + '" data-k="riser"', 'Riser') + '</div>' +
+          '<div><div class="lab">מעבר בסוף החלק ' + hl('end') + '</div><div class="chips">' + chip(E.fill, 'data-a="secEnd" data-id="' + s.id + '" data-k="fill"', 'Fill') + chip(E.nokick, 'data-a="secEnd" data-id="' + s.id + '" data-k="nokick"', 'תיבה בלי kick') + chip(E.riser, 'data-a="secEnd" data-id="' + s.id + '" data-k="riser"', 'Riser') + '</div>' +
           '<p class="sub" style="margin-top:6px">' + (END_TIP[S.endTip] || 'מעבר מכין את האוזן לשינוי. אפשר לשלב כמה.') + '</p></div>';
       }
       h += '<div class="row wrap"><button class="btn sm mint" data-a="playSong" data-from="' + i + '">' + fic('play') + 'לנגן מכאן</button>' +
@@ -2445,7 +2453,7 @@ function vSong() {
   if (!st3) h += '<p class="hint">' + ic('lock') + ' כניסה הדרגתית ומעברים בין חלקים נפתחים בשלב 3.</p>';
   if (stageOK(4)) h += vMix();
   else h += '<p class="hint">' + ic('lock') + ' המיקס (ווליום לכל שכבה, סוג התופים, עוצמה) נפתח בשלב 4.</p>';
-  h += '<div class="card"><span class="h3">לקחת את השיר החוצה</span>';
+  h += '<div class="card"><div class="row"><span class="h3">לקחת את השיר החוצה</span>' + hl('export') + '</div>';
   if (PREVIEW) h += '<p class="sub">ייצוא קבצים (השיר כקובץ WAV, ו-MIDI ל-DAW) עובד באתר עצמו, לא בתצוגה המקדימה.</p>';
   else {
     const R = S.exp && S.exp.ready, busy = S.exp && !R;
@@ -2461,20 +2469,20 @@ function vSong() {
     }
     h += '<p class="sub">קובץ של מה ששומעים כאן, לשיתוף או להאזנה במקום אחר. הייצוא פתוח בכל שלב, לא רק בסוף.</p>' +
       '<button class="more" data-a="more" data-k="midi" aria-expanded="' + !!S.more.midi + '">' + ic(S.more.midi ? 'up' : 'down') + 'להמשיך ב-DAW</button>';
-    if (S.more.midi) h += '<button class="btn sm" data-a="expMidi" style="align-self:flex-start">' + ic('dl') + 'MIDI ל-DAW</button><p class="sub">התווים של כל אלמנט, הבס והתופים בערוצים נפרדים, לפתיחה ב-Ableton, Logic או GarageBand. לא חובה: אפשר לסיים את השיר כאן.</p>';
+    if (S.more.midi) h += '<div class="row"><button class="btn sm" data-a="expMidi">' + ic('dl') + 'MIDI ל-DAW</button>' + hl('midi') + '</div><p class="sub">התווים של כל אלמנט, הבס והתופים בערוצים נפרדים, לפתיחה ב-Ableton, Logic או GarageBand. לא חובה: אפשר לסיים את השיר כאן.</p>';
   }
   h += '</div>';
   return h;
 }
 function vMix() {
   const m = PJ.mix, sl = (label, attrs, v, min, max) => '<div class="mixrow"><label>' + label + '</label><input type="range" min="' + min + '" max="' + max + '" step="0.01" value="' + v + '" ' + attrs + ' data-c="saveEnd" aria-label="' + label + '"></div>';
-  let h = '<div class="card"><span class="h2">מיקס</span><p class="sub">מיקס הוא האיזון בין השכבות. נגני את השיר והזיזי תוך כדי. כלל אצבע: ה-kick והבס הכי חזקים, ואחריהם האלמנט הראשי.</p>' +
+  let h = '<div class="card"><div class="row"><span class="h2">מיקס</span>' + hl('mix') + '</div><p class="sub">מיקס הוא האיזון בין השכבות. נגני את השיר והזיזי תוך כדי. כלל אצבע: ה-kick והבס הכי חזקים, ואחריהם האלמנט הראשי.</p>' +
     sl('תופים', 'data-i="mixv" data-k="drums"', m.drums, 0.3, 1.2) + sl('בס', 'data-i="mixv" data-k="bass"', m.bass, 0.3, 1.2);
   for (const p of PJ.parts.filter(hasNotes)) h += sl(esc(p.name), 'data-i="pvol" data-id="' + p.id + '"', p.vol, 0.2, 1.2);
-  h += '<div><div class="lab">סוג התופים</div><div class="chips">' + Object.keys(AE.KITS).map((k) => chip(m.kit === k, 'data-a="kit" data-k="' + k + '"', AE.KITS[k].name)).join('') + '</div><p class="sub" style="margin-top:6px">' + AE.KITS[m.kit].he + '</p></div>' +
-    '<div><div class="lab">סאונד הבס</div><div class="chips">' + Object.keys(AE.BASS).map((k) => chip(m.bsound === k, 'data-a="bsound" data-k="' + k + '"', AE.BASS[k].name, 'ltr')).join('') + '</div><p class="sub" style="margin-top:6px">' + AE.BASS[m.bsound].he + '</p></div>' +
+  h += '<div><div class="lab">סוג התופים ' + hl('kit') + '</div><div class="chips">' + Object.keys(AE.KITS).map((k) => chip(m.kit === k, 'data-a="kit" data-k="' + k + '"', AE.KITS[k].name)).join('') + '</div><p class="sub" style="margin-top:6px">' + AE.KITS[m.kit].he + '</p></div>' +
+    '<div><div class="lab">סאונד הבס ' + hl('bsound') + '</div><div class="chips">' + Object.keys(AE.BASS).map((k) => chip(m.bsound === k, 'data-a="bsound" data-k="' + k + '"', AE.BASS[k].name, 'ltr')).join('') + '</div><p class="sub" style="margin-top:6px">' + AE.BASS[m.bsound].he + '</p></div>' +
     sl('עוצמה כללית', 'data-i="mixv" data-k="loud"', m.loud, 0, 1) +
-    '<p class="sub">העוצמה הכללית עובדת עם limiter: מגביל שמרים את השיר בלי לתת לו לעוות. גבוה מדי, והשיר נשמע לחוץ ושטוח.</p>' +
+    '<p class="sub">' + hl('loud') + ' העוצמה הכללית עובדת עם limiter: מגביל שמרים את השיר בלי לתת לו לעוות. גבוה מדי, והשיר נשמע לחוץ ושטוח.</p>' +
     '<p class="sub">חיתוך בסים פועל לבד: מכל מה שאינו kick או בס מוסרים הצלילים הנמוכים, כדי שלא יתנגשו בהם.</p></div>';
   return h;
 }
@@ -2662,7 +2670,7 @@ function lessonMix(id) { return id === 'mix' ? Object.assign({}, PJ.mix, { loud:
 
 function vLearn() {
   const done = LESSONS.filter((l) => PJ.lessons[l.id]).length, st = PJ.stage || 1;
-  let h = '<div class="card"><div class="h2">ללמוד תוך כדי</div><p class="sub">12 שיעורים של כמה דקות, שלושה לכל שלב. כל הדגמה מתנגנת על התווים שלך.</p><div class="bar"><i style="width:' + (done / LESSONS.length) * 100 + '%"></i></div></div>';
+  let h = vGlossary() + '<div class="card"><div class="h2">ללמוד תוך כדי ' + hl('lessons') + '</div><p class="sub">12 שיעורים של כמה דקות, שלושה לכל שלב. כל הדגמה מתנגנת על התווים שלך.</p><div class="bar"><i style="width:' + (done / LESSONS.length) * 100 + '%"></i></div></div>';
   let last = 0;
   LESSONS.forEach((l, i) => {
     if (l.st !== last) { last = l.st; h += '<div class="row sp" style="margin-top:6px"><span class="h3">שלב ' + l.st + ': ' + STAGES[l.st - 1].t + '</span>' + (l.st > st ? '<span class="tag">' + ic('lock') + ' נפתח בשלב ' + l.st + '</span>' : '') + '</div>'; }
@@ -2766,7 +2774,7 @@ function vPlan() {
     '<div><label class="lab" for="planDl">תאריך ההגשה</label><input type="date" id="planDl" data-c="setDl" value="' + esc(PJ.deadline) + '"></div></div>';
   PLAN.forEach((a, i) => {
     const s = i + 1, lock = s > st;
-    h += '<div class="card week' + (s === st ? ' now' : '') + '"><div class="row sp"><span class="h2">שלב ' + s + ': ' + STAGES[i].t + '</span>' + (s === st ? '<span class="tag acc">עכשיו</span>' : s < st ? '<span class="tag mint">נפתח</span>' : '<span class="tag">' + ic('lock') + '</span>') + '</div><p class="sub">' + STAGES[i].d + '</p><div>';
+    h += '<div class="card week' + (s === st ? ' now' : '') + '"><div class="row sp"><span class="h2">שלב ' + s + ': ' + STAGES[i].t + (i === 0 ? ' ' + hl('plan') : '') + '</span>' + (s === st ? '<span class="tag acc">עכשיו</span>' : s < st ? '<span class="tag mint">נפתח</span>' : '<span class="tag">' + ic('lock') + '</span>') + '</div><p class="sub">' + STAGES[i].d + '</p><div>';
     for (const it of a) {
       const on = taskDone(it), auto = !!(it.auto && it.auto());
       h += '<button class="check' + (on ? ' on' : '') + '" data-a="task" data-id="' + it.id + '" aria-pressed="' + on + '"' + (auto || lock ? ' disabled' : '') + '><span class="bx">' + ic('check') + '</span><span class="tx">' + it.t + '</span></button>';
@@ -2775,6 +2783,83 @@ function vPlan() {
   });
   h += '<p class="sub">חלק מהמשימות מסתמנות לבד כשהן קורות באפליקציה.</p>';
   return h;
+}
+
+/* 85-help.js */
+/* Explanations: a small "?" next to each part of the app opens a short explanation,
+   and the Learn tab has all of them in one list. Plain Hebrew, English production terms kept. */
+const HELP = {
+  rec: ['הקלטה', 'מניחים את הטלפון על הפסנתר או לידו, לוחצים על המיקרופון ומנגנים בחופשיות, בלי מטרונום. לחיצה נוספת עוצרת. כל הקלטה נשמרת כטייק. אם לא נקלט צליל, תופיע הודעה, ושום דבר לא נשמר.'],
+  takes: ['טייקים וכוכב', 'כל הקלטה היא טייק. מקשיבים לטייקים ומסמנים בכוכב את הגרסה הטובה. רק הטייק עם הכוכב הופך לתווים. אפשר לכתוב הערה לכל טייק, למשל "יותר איטי" או "סיום אחר".'],
+  detect: ['זיהוי תווים', 'האפליקציה מקשיבה לטייק עם הכוכב וכותבת אילו צלילים ניגנת ומתי. זה מתחיל לבד אחרי הקלטה, רץ ברקע ולוקח בערך חצי דקה. הזיהוי לא מושלם: לפעמים חסר תו או יש תו מיותר, ולכן אפשר לתקן ידנית. אם כבר תיקנת תווים, טייק חדש לא דורס אותם בלי לשאול.'],
+  roll: ['עריכת תווים (piano roll)', 'כל שורה היא צליל אחד (השמות בצד), וכל משבצת היא 1/16 של תיבה. כל מלבן הוא תו. לחיצה על משבצת ריקה מוסיפה תו. לחיצה על תו בוחרת אותו, ואז אפשר להזיז אותו, לשנות את האורך או למחוק. "ביטול" מחזיר את השינוי האחרון.'],
+  grid: ['רשת של 1/16', 'תיבה בהאוס היא 4 פעמות, וכל פעמה מחולקת ל-4: יש 16 משבצות בתיבה. התווים שניגנת מיושרים למשבצות כדי שיישבו בדיוק על הביט. הרשת עוקבת אחרי שינויים קטנים בקצב שלך, כי אף אחד לא מנגן בקצב קבוע לגמרי.'],
+  tempo: ['קצב (BPM)', 'BPM הוא מספר הפעמות בדקה. האפליקציה מזהה באיזה קצב ניגנת, ומנגנת את התווים בקצב השיר. אם השיר מהיר יותר ממה שניגנת, הכול נשמע מהר יותר. אפשר לבחור את הקצב שלך כקצב השיר, ולהעלות אחר כך. בהאוס הקצב בדרך כלל 118 עד 128. יש קצב אחד לכל השיר.'],
+  fix: ['תיקון הזיהוי', 'אם התווים לא יושבים טוב על הביט: "הקצב שזוהה" מתקן את הקצב שהאפליקציה שמעה בהקלטה. ‎÷2 ו-×2 מתקנים זיהוי של חצי או כפול מהקצב. "להזיז את כל התווים" מזיז הכול משבצת אחת. כל שינוי כאן בונה את התווים מחדש מההקלטה, ותיקונים ידניים יימחקו (תופיע שאלה קודם).'],
+  sens: ['כמה תווים לזהות', 'פחות: רק הצלילים החזקים והברורים. יותר: גם צלילים חלשים, אבל לפעמים גם רעשים או צלילים שלא ניגנת (הדים של הפסנתר). כדאי להתחיל באמצע ולהזיז אם חסרים תווים או יש מיותרים.'],
+  loop: ['אורך הלופ', 'לופ הוא קטע שחוזר שוב ושוב. בהאוס בונים שיר מלופים קצרים של 1, 2, 4 או 8 תיבות. לופ חוזר לבד בכל חלק בשיר, אז לופ של 2 תיבות ממלא גם חלק של 16. אם הלופ ארוך מהתווים, בסופו יש שקט.'],
+  dup: ['להכפיל את הלופ', 'מעתיק את הלופ פעם נוספת אחריו, ומכפיל את האורך. כך אפשר לשנות משהו בחזרה השנייה, למשל סיום אחר, ועדיין לשמור על החזרה. אפשר לבטל עם "ביטול".'],
+  key: ['סולם', 'הסולם הוא קבוצת הצלילים שהמנגינה משתמשת בהם, למשל מי מינור (Em). שני אלמנטים באותו סולם נשמעים טוב יחד. סולם מינור וסולם מז\'ור "מקבילים" (למשל Em ו-G) משתמשים באותם צלילים.'],
+  trans: ['טרנספוזיציה', 'מזיזה את כל התווים של האלמנט באותו מספר חצאי טונים: אותה מנגינה, גבוהה או נמוכה יותר. "להתאים לסולם של" מזיז את האלמנט כך שיהיה באותו סולם כמו אלמנט אחר, כדי ששניהם יישמעו טוב יחד בשיר. "לחזור למקור" מחזיר לגובה שניגנת.'],
+  sound: ['סאונד', 'באיזה כלי התווים מתנגנים. אותם תווים נשמעים אחרת לגמרי בסאונד אחר. Stab ו-Pluck קצרים וחדים, Pad ארוך ורך ברקע, House piano ו-Keys פסנתרים של האוס, Organ אורגן, ו"פסנתר" הכי קרוב למה שניגנת.'],
+  kick: ['Kick', 'התוף הנמוך שמכה על כל פעמה: הדופק של האוס ("four on the floor"). בלי kick החלק נשמע רגוע יותר, ולכן מורידים אותו בפתיחה או ב-break.'],
+  hat: ['Hats', 'מצילות קטנות וגבוהות בין המכות של ה-kick. הן נותנות תחושת תנועה ומהירות.'],
+  clap: ['Clap', 'מחיאת כפיים על פעמה 2 ו-4 של כל תיבה. היא נותנת את ה"גב" של הקצב.'],
+  bass: ['בס', 'הצלילים הנמוכים שמתחת לאקורדים. באפליקציה הבס שייך לכל אלמנט של אקורדים ונגזר מהם, או שאפשר לערוך קו בס משלך.'],
+  side: ['Sidechain', 'בכל מכת kick שאר הכלים נחלשים לרגע וחוזרים. זו ה"נשימה" או ה"פמפום" שמאפיינים האוס.'],
+  vol: ['עוצמה', 'כמה חזק התווים של האלמנט מול הביט. העוצמה של הביט (התופים) משותפת לכל השיר. אם המנגינה לא נשמעת, מעלים את התווים או מורידים את הביט.'],
+  solo: ['רק התווים, בלי ביט', 'מנגן את התווים לבד, בלי תופים ובלי בס, כדי לשמוע אם הזיהוי נכון ואם המנגינה יושבת. לחיצה נוספת מחזירה את הביט.'],
+  filter: ['פילטר', 'מחליש את הצלילים הגבוהים. עמום נשמע רחוק ורך, בהיר נשמע קרוב וחד. בהאוס פותחים פילטר בהדרגה כדי לבנות מתח.'],
+  oct: ['גובה (אוקטבה)', 'מנגן את כל התווים אוקטבה אחת למעלה או למטה: אותם צלילים, גבוהים או נמוכים יותר. זה רק בהשמעה, התווים עצמם לא משתנים.'],
+  bassPat: ['דפוס הבס', 'איך הבס מנגן מתחת לאקורדים: צליל ארוך, קפיצות אוקטבה, או צליל בין המכות. "לערוך תו תו" הופך אותו לקו בס משלך.'],
+  with: ['לנגן יחד עם', 'שומעים את האלמנט יחד עם אלמנט אחר, כדי לבדוק אם הם מתאימים לפני שמשבצים אותם יחד בשיר.'],
+  role: ['התפקיד בשיר', 'אקורדים: כמה צלילים יחד, ומהם נגזר הבס. מלודיה: קו של צליל אחד, בדרך כלל גבוה, בלי בס משלה.'],
+  modes: ['עריכה, כפתורי אקורדים, מקלדת', 'עריכה: מתקנים תווים במשבצות. כפתורי אקורדים: כל כפתור הוא אקורד מתוך מה שניגנת, ולוחצים עליהם בקצב. מקלדת: מנגנים צלילים בודדים על המסך, בלי הפסנתר.'],
+  recLoop: ['הקלטה בלופ', 'בזמן שהלופ מתנגן, מה שמנגנים על הכפתורים או על המקלדת נכתב ישר לתווים, מיושר לרשת. כך מוסיפים או מחליפים חלק בלי הפסנתר.'],
+  fx: ['אפקטים', 'Reverb: הדהוד, נותן לצליל חלל ומרחק. Delay: הד שחוזר בקצב השיר. מעט מהם נותן עומק, הרבה מהם מטשטש.'],
+  sections: ['חלקי השיר', 'שיר האוס בנוי מחלקים: פתיחה (intro), עלייה (build), השיא (drop), הפסקה (break) וסיום (outro). בכל חלק בוחרים אילו אלמנטים ואילו שכבות מתנגנים, וכך השיר מתפתח בלי להמציא מנגינות חדשות.'],
+  secLayers: ['שכבות בחלק', 'אילו תופים ובס מתנגנים בחלק הזה. הורדה והוספה של שכבות היא הכלי העיקרי של האוס לבנות מתח ושחרור.'],
+  grad: ['איך החלק מתפתח', 'כניסה הדרגתית: השכבות נכנסות אחת אחרי השנייה במהלך החלק במקום כולן יחד.'],
+  end: ['מעבר בסוף החלק', 'מה קורה בתיבה האחרונה לפני החלק הבא: fill (תופים שמכינים את הכניסה), תיבה בלי kick (רגע של שקט לפני ה-drop), או riser (צליל שעולה ובונה מתח).'],
+  mix: ['מיקס', 'האיזון בין כל החלקים: כמה חזק התופים, הבס וכל אלמנט. מיקס טוב הוא כשכל דבר נשמע ושום דבר לא מסתיר משהו אחר.'],
+  kit: ['סוג התופים', 'אותו קצב בסאונד אחר של תופים: מכונת תופים קלאסית, תופים סינתטיים רכים, או kick עמוק.'],
+  bsound: ['סאונד הבס', 'Saw: בס חד עם נוכחות. Sub: עמוק ועגול, מרגישים אותו יותר משומעים. Organ: קופצני כמו בהאוס הקלאסי.'],
+  loud: ['עוצמה כללית', 'כמה "דחוס" וחזק כל השיר. יותר עוצמה נשמעת מלאה, אבל יותר מדי מעוותת.'],
+  export: ['לייצא את השיר', 'יוצר קובץ WAV של מה ששומעים, לשמירה או לשליחה. אפשר לייצא בכל שלב, למשל כדי להקשיב ברכב ולהשוות גרסאות.'],
+  midi: ['MIDI ו-DAW', 'MIDI הוא קובץ של התווים עצמם, בלי סאונד. פותחים אותו בתוכנת הפקה (DAW, כמו Ableton או GarageBand) כדי להמשיך שם עם כלים אחרים.'],
+  bpmSet: ['קצב השיר', 'הקצב של כל השיר ב-BPM. שינוי שלו לא משנה אילו תווים ניגנת, רק כמה מהר הם מתנגנים.'],
+  deadline: ['הדדליין', 'התאריך שבו השיר צריך להיות מוכן. הספירה מתחילה ביום ההקלטה הראשונה (30 יום), ואפשר לשנות את התאריך.'],
+  cloud: ['גיבוי בענן', 'ההקלטות, התווים ומה שעושים באפליקציה נשמרים גם בענן, כדי שלא ילכו לאיבוד וכדי שאפשר יהיה לשפר את האפליקציה. קוד הגיבוי מאפשר לשחזר את השיר בטלפון אחר. אפשר לכבות.'],
+  backup: ['גיבוי לקובץ', 'שומר את כל השיר וההקלטות בקובץ אחד, שאפשר לשחזר ממנו בטלפון אחר. זה לא קובץ שמע.'],
+  stages: ['השלבים', 'העבודה מחולקת ל-4 שלבים: סקיצה, גרוב ושכבות, מבנה, מיקס וסיום. כל שלב פותח כלים ושיעורים חדשים, כדי לא ללמוד הכול בבת אחת. אפשר לפתוח את כל הכלים בהגדרות.'],
+  plan: ['תוכנית ומשימות', 'המשימות של כל שלב והזמן שנשאר. משימות שהאפליקציה יודעת לבדוק מסומנות לבד, ואת השאר מסמנים ידנית.'],
+  lessons: ['שיעורים', 'הסבר קצר והדגמה שמתנגנת על התווים שלך. 3 שיעורים בכל שלב.'],
+  msg: ['בקשה או שאלה', 'כותבים בחופשיות מה רצית לעשות, מה חסר או מה לא עבד. ההודעה נשמרת יחד עם המסך שבו את נמצאת, ועוברים עליה כדי לשפר את האפליקציה.'],
+};
+// some buttons explain a group of entries together
+const HELP_GROUP = { layers: ['שכבות', ['kick', 'hat', 'clap', 'bass', 'side']] };
+/* a small "?" button next to a title or label */
+function hl(k) {
+  const x = HELP[k] || HELP_GROUP[k];
+  return x ? '<button class="hq" data-a="help" data-k="' + k + '" aria-label="הסבר: ' + esc(x[0]) + '">?</button>' : '';
+}
+function vHelp() {
+  if (S.helpK === '_all') {
+    let h = '<div class="box" role="dialog" aria-label="כל ההסברים" style="max-height:82vh;overflow:auto"><div class="row sp"><span class="h2">כל ההסברים</span><button class="ib sm" data-a="closeModal" aria-label="סגירה">' + ic('x') + '</button></div>';
+    for (const k of Object.keys(HELP)) h += '<details class="gl"><summary>' + esc(HELP[k][0]) + '</summary><p class="sub">' + esc(HELP[k][1]) + '</p></details>';
+    return h + '</div>';
+  }
+  const g = HELP_GROUP[S.helpK], x = g || HELP[S.helpK] || ['', ''];
+  const body = g ? g[1].map((k) => '<p><b>' + esc(HELP[k][0]) + ':</b> ' + esc(HELP[k][1]) + '</p>').join('') : '<p>' + esc(x[1]) + '</p>';
+  return '<div class="box" role="dialog" aria-label="' + esc(x[0]) + '"><div class="row sp"><span class="h2">' + esc(x[0]) + '</span><button class="ib sm" data-a="closeModal" aria-label="סגירה">' + ic('x') + '</button></div>' +
+    body + '<button class="more" data-a="helpAll" style="align-self:flex-start">כל ההסברים במקום אחד</button></div>';
+}
+/* every explanation, for the Learn tab */
+function vGlossary() {
+  const open = S.more && S.more.gloss;
+  let h = '<div class="card" id="gloss"><button class="more" data-a="more" data-k="gloss" aria-expanded="' + !!open + '">' + ic(open ? 'up' : 'down') + 'מה זה? כל הכפתורים והמונחים</button>';
+  if (open) for (const k of Object.keys(HELP)) h += '<details class="gl"><summary>' + esc(HELP[k][0]) + '</summary><p class="sub">' + esc(HELP[k][1]) + '</p></details>';
+  return h + '</div>';
 }
 
 /* 99-main.js */
@@ -2851,7 +2936,8 @@ async function detNext() {
       if (b) b.style.width = Math.round(v * 100) + '%';
       if (m) m.textContent = stage === 'load' ? 'טוען את מזהה התווים…' : 'מזהה תווים… ' + Math.round(v * 100) + '%';
     }, take);
-    if (S.part === p.id) { S.fitOK = false; S.undo = []; S.layer = 'notes'; }
+    if (S.part === p.id) { S.fitOK = false; S.layer = 'notes'; }
+    S.undo = S.undo.filter((u) => u.id !== p.id); // undo steps of the old notes do not apply
     p.bass.custom = null;
     const n = p.notes;
     track('tr', { p: p.id, take, ms: Date.now() - t0, raw: n.raw.length, n: n.list.length, bpm: n.fit && n.fit.bpm, avg: n.fit && n.fit.avg, conf: n.fit && +(+n.fit.conf).toFixed(2), bars: n.bars });
@@ -2938,6 +3024,8 @@ const ACT = {
     n.bars *= 2; n.edited = true; delete n.example; S.sel = null;
     save(); refreshLive(); render(); toast('הלופ הוכפל ל-' + n.bars + ' תיבות. אפשר לשנות את החזרה השנייה.', 3200);
   },
+  help(el) { S.helpK = el.dataset.k; S.modal = 'help'; track('help', { k: S.helpK }); render(); },
+  helpAll() { S.helpK = '_all'; S.modal = 'help'; render(); }, // in a window, so she stays where she was
   songBpm(el) { PJ.bpm = clamp(+el.dataset.v, 80, 140); save(); const pl = S.play; render(); if (pl) replay(); },
   trans(el) { const p = curPart(); transposePart(p, +el.dataset.d); save(); refreshLive(); render(); },
   delTake(el, e, prev) {
@@ -2948,7 +3036,12 @@ const ACT = {
     if (p.chosen === id) p.chosen = null;
     DB.del('audio', id); save(); render();
   },
-  transcribe() { const p = curPart(); if (p) detect(p); },
+  transcribe(el, e, prev) {
+    const p = curPart();
+    if (!p) return;
+    if (p.notes && p.notes.edited && !p.notes.example && prev !== 'tr') { S.del = 'tr'; render(); return; }
+    detect(p);
+  },
   playHere() { const p = curPart(); p.notes = { list: [], bars: 2, played: true }; S.mode = 'keys'; S.layer = 'notes'; save(); render(); toNotes(); },
   mode(el) { S.mode = el.dataset.m; S.sel = null; if (S.mode === 'edit') S.recLoop = false; refreshLive(); render(); },
   layer(el) { S.layer = el.dataset.l; S.sel = null; S.kbOct = null; if (S.layer === 'bass' && S.mode === 'pads') S.mode = 'edit'; render(); },
@@ -3057,6 +3150,7 @@ const ACT = {
   fbSend() {
     const t = ($('#fbText') || {}).value;
     if (!t || !t.trim()) { toast('כתבי כמה מילים על מה שקרה'); return; }
+    if (!cloudOn()) { toast('הגיבוי בענן כבוי, ולכן ההודעה לא נשלחה. אפשר להפעיל אותו כאן למעלה.', 4500); return; }
     track('msg', { text: t.trim().slice(0, 2000), ctx: fbContext() });
     cloudSync(); S.modal = null; render(); toast('נשלח. תודה!');
   },
@@ -3100,6 +3194,7 @@ async function init() {
   await cloudInit();
   stageCheck();
   render();
+  setTimeout(() => { for (const p of PJ.parts) autoDetect(p); }, 2500);
   const seenV = await DB.get('kv', 'seenV');
   if (saved && seenV !== APP_VERSION) toast('האפליקציה עודכנה לגרסה ' + APP_VERSION, 3500);
   if (seenV !== APP_VERSION) DB.set('kv', 'seenV', APP_VERSION);
