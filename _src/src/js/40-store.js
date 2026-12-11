@@ -81,7 +81,7 @@ function defaultProject() {
   hook.notes = { list: exampleNotes(), bars: 2, example: true };
   const d = new Date(Date.now() + 30 * 864e5), h = [hook.id];
   return {
-    v: 3, name: 'הטראק של חן', bpm: 124, created: Date.now(), stage: 1,
+    v: 4, name: 'הטראק של חן', bpm: 124, created: Date.now(), stage: 1,
     deadline: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'),
     parts: [hook, intro, chorus],
     song: [newSec('intro', 16, h), newSec('build', 8, h), newSec('drop', 16, h), newSec('break', 16, h, true),
@@ -90,6 +90,8 @@ function defaultProject() {
   };
 }
 /* brings a project saved by an older version up to date */
+function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function autoDeadline(pj) { if (!pj.dlSet) pj.deadline = ymd(new Date((pj.started || Date.now()) + 30 * 864e5)); }
 function migrate(pj) {
   pj.plan = pj.plan || {}; pj.lessons = pj.lessons || {};
   pj.mix = Object.assign({}, MIX0, pj.mix || {});
@@ -110,7 +112,13 @@ function migrate(pj) {
     s.end = s.end || {}; s.grad = !!s.grad;
   }
   if (!pj.stage) pj.stage = 1;
-  pj.v = 3;
+  // the month starts at the first take, unless she set the date herself (before v4: a date other than 30 days after creation)
+  if ((pj.v || 1) < 4 && pj.deadline && pj.created && pj.deadline !== ymd(new Date(pj.created + 30 * 864e5))) pj.dlSet = 1;
+  if (!pj.started) { const at = pj.parts.flatMap((p) => p.takes.map((t) => t.at)).filter(Boolean); if (at.length) pj.started = Math.min.apply(null, at); }
+  autoDeadline(pj);
+  // version 4 of the project (app 7): notes follow her tempo and the loop length changed; rebuild notes she did not edit
+  if ((pj.v || 1) < 4) pj._refit = true;
+  pj.v = 4;
   return pj;
 }
 const partById = (id) => PJ.parts.find((p) => p.id === id) || null;
@@ -186,24 +194,37 @@ function rebuildNotes(part, refit) {
   const n = part.notes;
   const f = NT.filterRaw(n.raw, n.sens);
   if (refit || !n.fit) n.fit = NT.estimateTempo(f, PJ.bpm);
-  if (refit || !n.bars) n.bars = NT.loopBars(NT.toGrid(f, n.fit.bpm, n.fit.off));
+  if (refit || !n.bars) n.bars = NT.loopBars(NT.grid(f, n.fit));
   // notes pushed before the start wrap to the end of the loop
-  n.list = NT.toGrid(f, n.fit.bpm, n.fit.off, true, n.bars * 4);
+  n.list = NT.grid(f, n.fit, n.bars * 4);
+  if (n.tr) for (const q of n.list) q.p = Math.max(21, Math.min(108, q.p + n.tr)); // her transposition stays
+  n.fit.avg = NT.follow(f, n.fit).bpm; // the tempo she held on average
   n.edited = false;
   delete n.example;
+}
+/* move an element up or down in semitones: its notes, its own bass line, and the notes rebuilt later */
+function transposePart(p, d) {
+  if (!d || !hasNotes(p)) return;
+  const mv = (q) => { q.p = Math.max(21, Math.min(108, q.p + d)); };
+  p.notes.list.forEach(mv);
+  if (p.bass && p.bass.custom) p.bass.custom.forEach(mv);
+  p.notes.tr = (p.notes.tr || 0) + d;
 }
 async function takePCM(id) {
   const ab = await DB.get('audio', id);
   return ab ? AU.unwav(ab) : null;
 }
-async function transcribe(part, onProg) {
-  const a = await takePCM(part.chosen);
+/* note detection runs in the background, one element at a time */
+const DET = { q: [] };
+async function transcribe(part, onProg, takeId) {
+  const id = takeId || part.chosen;
+  const a = await takePCM(id);
   if (!a) throw new Error('noaudio');
   onProg(0, 'load');
   await loadBP();
   const x = AU.to22k(a.pcm.subarray(0, Math.min(a.pcm.length, a.sr * 90)), a.sr);
   const raw = await window.BPLib.transcribe(x, (p) => onProg(p, 'run'));
-  part.notes = { raw: raw.map((n) => ({ t: +n.t.toFixed(3), d: +n.d.toFixed(3), p: n.p, a: +n.a.toFixed(3) })), sens: 0.5, take: part.chosen };
+  part.notes = { raw: raw.map((n) => ({ t: +n.t.toFixed(3), d: +n.d.toFixed(3), p: n.p, a: +n.a.toFixed(3) })), sens: 0.5, take: id };
   rebuildNotes(part, true);
   save();
 }

@@ -115,6 +115,8 @@ input[type=range]{width:100%;accent-color:var(--mint);height:32px}
 .notebar .ib{border-radius:12px;width:auto;flex:1;height:46px;font-weight:700;font-size:14px;gap:4px}
 .fit{display:grid;grid-template-columns:auto 1fr;gap:10px 12px;align-items:center}
 .fit label{font-size:14.5px;color:var(--muted)}
+.blk{display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--line)}
+.blk .lab{margin:0}
 .stepper{display:flex;align-items:center;gap:6px;direction:ltr}
 .stepper b{min-width:64px;text-align:center;font-variant-numeric:tabular-nums;font-size:17px}
 

@@ -99,23 +99,58 @@ NT.estimateTempo = function (notes, hint) {
   return { bpm: Math.round(fine.bpm * 10) / 10, off: ph + k * s.T, conf: s.r };
 };
 
-/* Seconds to beats on a 1/16 grid. Returns [{b,l,p,v}] (beat, length in beats, midi pitch, 0..1). */
-NT.toGrid = function (notes, bpm, off, quant, wrap) {
+/* A tempo that follows her. People who play freely speed up and slow down a little, so one fixed
+   tempo drifts off the grid after a few bars. This tracks the beat through the take: at each attack
+   it moves the beat a little toward the nearest 1/16 (stronger attacks more) and adjusts the tempo
+   (at most 8% from the one found for the whole take). Returns a function: seconds -> beats.
+   Tuned on her first real take (6 to 11 Dec 2026: a two-hand phrase with grace notes, about 102 BPM)
+   and on synthetic takes with 3 to 5% tempo changes. */
+NT.follow = function (notes, fit) {
+  const P0 = 60 / fit.bpm, on = NT.onsets(notes);
+  const fixed = (t) => (t - fit.off) / P0;
+  if (on.length < 4) return fixed;
+  const ws = on.map((o) => o.w).sort((a, b) => a - b), wm = ws[Math.floor(ws.length / 2)] || 1;
+  let ta = fit.off, ka = 0, P = P0;
+  const knots = [[ta, ka]];
+  for (const o of on) {
+    if (o.t < ta) continue;
+    const x = ka + (o.t - ta) / P, k = Math.round(x * 4) / 4, d = x - k, el = Math.max(0.25, x - ka);
+    const trust = 0.3 * Math.min(1, o.w / wm);
+    P = Math.min(P0 * 1.08, Math.max(P0 * 0.92, P * (1 + (0.35 * trust * d) / el)));
+    ta = o.t; ka = k + (1 - trust) * d;
+    knots.push([ta, ka]);
+  }
+  const last = knots[knots.length - 1], Pend = P;
+  const map = (t) => {
+    if (t <= knots[0][0]) return fixed(t);
+    for (let i = 1; i < knots.length; i++) if (t <= knots[i][0]) { const a = knots[i - 1], b = knots[i]; return b[0] > a[0] ? a[1] + ((t - a[0]) / (b[0] - a[0])) * (b[1] - a[1]) : b[1]; }
+    return last[1] + (t - last[0]) / Pend;
+  };
+  // the tempo she held on average, for the screen
+  map.bpm = last[1] > 2 ? Math.round((60 * last[1]) / (last[0] - knots[0][0]) * 10) / 10 : fit.bpm;
+  return map;
+};
+/* The notes on the grid, with the tempo that follows. wrap: loop length in beats (notes before 0 go to the end). */
+NT.grid = function (notes, fit, wrap) { return NT.toGrid(notes, fit.bpm, fit.off, true, wrap, NT.follow(notes, fit)); };
+
+/* Seconds to beats on a 1/16 grid. Returns [{b,l,p,v}] (beat, length in beats, midi pitch, 0..1).
+   map: seconds -> beats (from NT.follow); without it, one fixed tempo. */
+NT.toGrid = function (notes, bpm, off, quant, wrap, map) {
   if (!notes.length) return [];
   const spb = 60 / bpm;
   const amax = Math.max.apply(null, notes.map((n) => n.a)) || 1;
   const q = quant === false ? null : 0.25;
-  const map = {};
+  const out = {};
   for (const n of notes) {
-    let b = (n.t - off) / spb, l = n.d / spb;
+    let b = map ? map(n.t) : (n.t - off) / spb, l = map ? map(n.t + n.d) - b : n.d / spb;
     if (q) { b = Math.round(b / q) * q; l = Math.max(q, Math.round(l / q) * q); }
     if (b < -0.01) { if (!wrap) continue; while (b < -0.01) b += wrap; }
     b = Math.max(0, b);
     const key = n.p + '@' + b.toFixed(3);
     const v = Math.max(0.45, Math.min(1, n.a / amax));
-    if (!map[key] || map[key].l < l) map[key] = { b, l, p: n.p, v: Math.round(v * 100) / 100 };
+    if (!out[key] || out[key].l < l) out[key] = { b, l, p: n.p, v: Math.round(v * 100) / 100 };
   }
-  const list = Object.keys(map).map((k) => map[k]).sort((x, y) => x.b - y.b || x.p - y.p);
+  const list = Object.keys(out).map((k) => out[k]).sort((x, y) => x.b - y.b || x.p - y.p);
   NT.fixOverlaps(list);
   return list;
 };
@@ -129,12 +164,23 @@ NT.fixOverlaps = function (list) {
   }
 };
 
+/* Loop length in bars (1, 2, 4, 8 or 16). A phrase often ends with one note on the first beat after it:
+   that note is its ending, not a reason to double the loop. Her first take (4 bars and one beat)
+   got 8 bars before, and half the loop was drums alone. */
 NT.loopBars = function (list) {
   let end = 0;
   for (const n of list) end = Math.max(end, n.b + 0.25);
-  const bars = Math.max(1, Math.ceil(end / 4));
-  for (const c of [1, 2, 4, 8, 16]) if (bars <= c) return c;
+  for (const c of [1, 2, 4, 8, 16]) if (end <= c * 4 + 1) return c;
   return 16;
+};
+
+/* Semitones to move notes in key `from` so they use the notes of key `to` (same key, or its relative
+   major or minor). Between -6 and +5, the smaller move. */
+NT.keyShift = function (from, to) {
+  const maj = (k) => (k.minor ? k.pc + 3 : k.pc) % 12;
+  let d = (((maj(to) - maj(from)) % 12) + 12) % 12;
+  if (d > 5) d -= 12;
+  return d;
 };
 
 /* Bass follows the lowest note of each half bar. Returns one midi pitch (A1..G#2) or null per half bar. */
@@ -226,11 +272,14 @@ NT.chords = function (lists, max) {
   }
   return out;
 };
-/* The key of the notes (Krumhansl profiles). Null when there is too little to tell. */
+/* The key of the notes (Krumhansl profiles), minus the share of notes outside the key's scale
+   (minor with its raised 7th too). Long held notes count as one beat, so a bass pedal does not decide alone.
+   Her first take (E, D#, C, B, A over an E pedal) came out E major with the profiles alone. Null when there is too little to tell. */
 NT.key = function (notes) {
   if (!notes || notes.length < 6) return null;
-  const h = new Array(12).fill(0);
-  for (const n of notes) h[((n.p % 12) + 12) % 12] += Math.max(0.25, n.l || 0.25);
+  const h = new Array(12).fill(0), SC = [[0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 10, 11]];
+  let tot = 0;
+  for (const n of notes) { const w = Math.max(0.25, Math.min(1, n.l || 0.25)); h[((n.p % 12) + 12) % 12] += w; tot += w; }
   const MAJ = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88], MIN = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
   const corr = (prof, rot) => {
     let mx = 0, my = 0;
@@ -242,7 +291,9 @@ NT.key = function (notes) {
   };
   let best = null;
   for (let r = 0; r < 12; r++) for (const minor of [0, 1]) {
-    const v = corr(minor ? MIN : MAJ, r);
+    let out = 0;
+    for (let i = 0; i < 12; i++) if (SC[minor].indexOf(i) < 0) out += h[(i + r) % 12];
+    const v = corr(minor ? MIN : MAJ, r) - out / tot;
     if (!best || v > best.v) best = { v, pc: r, minor };
   }
   const steps = best.minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11];

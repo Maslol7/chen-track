@@ -132,6 +132,8 @@ input[type=range]{width:100%;accent-color:var(--mint);height:32px}
 .notebar .ib{border-radius:12px;width:auto;flex:1;height:46px;font-weight:700;font-size:14px;gap:4px}
 .fit{display:grid;grid-template-columns:auto 1fr;gap:10px 12px;align-items:center}
 .fit label{font-size:14.5px;color:var(--muted)}
+.blk{display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--line)}
+.blk .lab{margin:0}
 .stepper{display:flex;align-items:center;gap:6px;direction:ltr}
 .stepper b{min-width:64px;text-align:center;font-variant-numeric:tabular-nums;font-size:17px}
 
@@ -229,7 +231,7 @@ input[type=range]{width:100%;accent-color:var(--mint);height:32px}
 <script src="drums.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '6';
+const APP_VERSION = '7';
 const BUILD_CLOUD = "https://chen-track-default-rtdb.europe-west1.firebasedatabase.app";
 /* 10-notes.js */
 /* Pure note logic: clean-up of transcribed notes, tempo fit, grid, timeline events, MIDI.
@@ -332,23 +334,58 @@ NT.estimateTempo = function (notes, hint) {
   return { bpm: Math.round(fine.bpm * 10) / 10, off: ph + k * s.T, conf: s.r };
 };
 
-/* Seconds to beats on a 1/16 grid. Returns [{b,l,p,v}] (beat, length in beats, midi pitch, 0..1). */
-NT.toGrid = function (notes, bpm, off, quant, wrap) {
+/* A tempo that follows her. People who play freely speed up and slow down a little, so one fixed
+   tempo drifts off the grid after a few bars. This tracks the beat through the take: at each attack
+   it moves the beat a little toward the nearest 1/16 (stronger attacks more) and adjusts the tempo
+   (at most 8% from the one found for the whole take). Returns a function: seconds -> beats.
+   Tuned on her first real take (6 to 11 Dec 2026: a two-hand phrase with grace notes, about 102 BPM)
+   and on synthetic takes with 3 to 5% tempo changes. */
+NT.follow = function (notes, fit) {
+  const P0 = 60 / fit.bpm, on = NT.onsets(notes);
+  const fixed = (t) => (t - fit.off) / P0;
+  if (on.length < 4) return fixed;
+  const ws = on.map((o) => o.w).sort((a, b) => a - b), wm = ws[Math.floor(ws.length / 2)] || 1;
+  let ta = fit.off, ka = 0, P = P0;
+  const knots = [[ta, ka]];
+  for (const o of on) {
+    if (o.t < ta) continue;
+    const x = ka + (o.t - ta) / P, k = Math.round(x * 4) / 4, d = x - k, el = Math.max(0.25, x - ka);
+    const trust = 0.3 * Math.min(1, o.w / wm);
+    P = Math.min(P0 * 1.08, Math.max(P0 * 0.92, P * (1 + (0.35 * trust * d) / el)));
+    ta = o.t; ka = k + (1 - trust) * d;
+    knots.push([ta, ka]);
+  }
+  const last = knots[knots.length - 1], Pend = P;
+  const map = (t) => {
+    if (t <= knots[0][0]) return fixed(t);
+    for (let i = 1; i < knots.length; i++) if (t <= knots[i][0]) { const a = knots[i - 1], b = knots[i]; return b[0] > a[0] ? a[1] + ((t - a[0]) / (b[0] - a[0])) * (b[1] - a[1]) : b[1]; }
+    return last[1] + (t - last[0]) / Pend;
+  };
+  // the tempo she held on average, for the screen
+  map.bpm = last[1] > 2 ? Math.round((60 * last[1]) / (last[0] - knots[0][0]) * 10) / 10 : fit.bpm;
+  return map;
+};
+/* The notes on the grid, with the tempo that follows. wrap: loop length in beats (notes before 0 go to the end). */
+NT.grid = function (notes, fit, wrap) { return NT.toGrid(notes, fit.bpm, fit.off, true, wrap, NT.follow(notes, fit)); };
+
+/* Seconds to beats on a 1/16 grid. Returns [{b,l,p,v}] (beat, length in beats, midi pitch, 0..1).
+   map: seconds -> beats (from NT.follow); without it, one fixed tempo. */
+NT.toGrid = function (notes, bpm, off, quant, wrap, map) {
   if (!notes.length) return [];
   const spb = 60 / bpm;
   const amax = Math.max.apply(null, notes.map((n) => n.a)) || 1;
   const q = quant === false ? null : 0.25;
-  const map = {};
+  const out = {};
   for (const n of notes) {
-    let b = (n.t - off) / spb, l = n.d / spb;
+    let b = map ? map(n.t) : (n.t - off) / spb, l = map ? map(n.t + n.d) - b : n.d / spb;
     if (q) { b = Math.round(b / q) * q; l = Math.max(q, Math.round(l / q) * q); }
     if (b < -0.01) { if (!wrap) continue; while (b < -0.01) b += wrap; }
     b = Math.max(0, b);
     const key = n.p + '@' + b.toFixed(3);
     const v = Math.max(0.45, Math.min(1, n.a / amax));
-    if (!map[key] || map[key].l < l) map[key] = { b, l, p: n.p, v: Math.round(v * 100) / 100 };
+    if (!out[key] || out[key].l < l) out[key] = { b, l, p: n.p, v: Math.round(v * 100) / 100 };
   }
-  const list = Object.keys(map).map((k) => map[k]).sort((x, y) => x.b - y.b || x.p - y.p);
+  const list = Object.keys(out).map((k) => out[k]).sort((x, y) => x.b - y.b || x.p - y.p);
   NT.fixOverlaps(list);
   return list;
 };
@@ -362,12 +399,23 @@ NT.fixOverlaps = function (list) {
   }
 };
 
+/* Loop length in bars (1, 2, 4, 8 or 16). A phrase often ends with one note on the first beat after it:
+   that note is its ending, not a reason to double the loop. Her first take (4 bars and one beat)
+   got 8 bars before, and half the loop was drums alone. */
 NT.loopBars = function (list) {
   let end = 0;
   for (const n of list) end = Math.max(end, n.b + 0.25);
-  const bars = Math.max(1, Math.ceil(end / 4));
-  for (const c of [1, 2, 4, 8, 16]) if (bars <= c) return c;
+  for (const c of [1, 2, 4, 8, 16]) if (end <= c * 4 + 1) return c;
   return 16;
+};
+
+/* Semitones to move notes in key `from` so they use the notes of key `to` (same key, or its relative
+   major or minor). Between -6 and +5, the smaller move. */
+NT.keyShift = function (from, to) {
+  const maj = (k) => (k.minor ? k.pc + 3 : k.pc) % 12;
+  let d = (((maj(to) - maj(from)) % 12) + 12) % 12;
+  if (d > 5) d -= 12;
+  return d;
 };
 
 /* Bass follows the lowest note of each half bar. Returns one midi pitch (A1..G#2) or null per half bar. */
@@ -459,11 +507,14 @@ NT.chords = function (lists, max) {
   }
   return out;
 };
-/* The key of the notes (Krumhansl profiles). Null when there is too little to tell. */
+/* The key of the notes (Krumhansl profiles), minus the share of notes outside the key's scale
+   (minor with its raised 7th too). Long held notes count as one beat, so a bass pedal does not decide alone.
+   Her first take (E, D#, C, B, A over an E pedal) came out E major with the profiles alone. Null when there is too little to tell. */
 NT.key = function (notes) {
   if (!notes || notes.length < 6) return null;
-  const h = new Array(12).fill(0);
-  for (const n of notes) h[((n.p % 12) + 12) % 12] += Math.max(0.25, n.l || 0.25);
+  const h = new Array(12).fill(0), SC = [[0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 10, 11]];
+  let tot = 0;
+  for (const n of notes) { const w = Math.max(0.25, Math.min(1, n.l || 0.25)); h[((n.p % 12) + 12) % 12] += w; tot += w; }
   const MAJ = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88], MIN = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
   const corr = (prof, rot) => {
     let mx = 0, my = 0;
@@ -475,7 +526,9 @@ NT.key = function (notes) {
   };
   let best = null;
   for (let r = 0; r < 12; r++) for (const minor of [0, 1]) {
-    const v = corr(minor ? MIN : MAJ, r);
+    let out = 0;
+    for (let i = 0; i < 12; i++) if (SC[minor].indexOf(i) < 0) out += h[(i + r) % 12];
+    const v = corr(minor ? MIN : MAJ, r) - out / tot;
     if (!best || v > best.v) best = { v, pc: r, minor };
   }
   const steps = best.minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11];
@@ -623,19 +676,23 @@ const AE = (() => {
   const cache = {};
   let onStop = null;
   let MIX = { drums: 0.8, bass: 0.8, loud: 0.3, kit: 'x0x', bsound: 'saw' };
+  // Bus levels: the music (her notes) against the drums. Each sound's lvl above is set so that all sounds sit
+  // about the same distance under the drums (loudest 10% of 50 ms windows, without normalizing): about 4 to 5 dB
+  // with the example hook and about 9 dB with her first take (11 Dec 2026). Before, her take with Stab was 27 dB under.
+  const LV = { music: 0.8, musicNoKick: 1.12, drum: 0.56 };
 
   const SOUNDS = {
-    stab: { name: 'Stab', he: 'מכה קצרה וחדה, הסאונד הקלאסי של אקורדים בהאוס', lvl: 0.34, att: 0.003, dec: 0.2, sus: 0, rel: 0.08, len: 0.3, q: 1.6,
+    stab: { name: 'Stab', he: 'מכה קצרה וחדה, הסאונד הקלאסי של אקורדים בהאוס', lvl: 1.6, att: 0.003, dec: 0.2, sus: 0, rel: 0.08, len: 0.3, q: 1.6,
       lp: [5600, 520, 0.11], osc: [['sawtooth', 0, -9, 0.5], ['sawtooth', 0, 9, 0.5], ['square', -12, 0, 0.22]] },
-    house: { name: 'House piano', he: 'פסנתר בהיר וקצבי, כמו בהאוס של שנות ה-90', lvl: 0.4, att: 0.003, dec: 0.7, sus: 0.05, rel: 0.16, q: 0.8,
+    house: { name: 'House piano', he: 'פסנתר בהיר וקצבי, כמו בהאוס של שנות ה-90', lvl: 0.78, att: 0.003, dec: 0.7, sus: 0.05, rel: 0.16, q: 0.8,
       lp: [7000, 1300, 0.22], osc: [['sawtooth', 0, 0, 0.5], ['square', 0, 4, 0.25], ['sine', 12, 0, 0.3]] },
     keys: { name: 'Keys', he: 'פסנתר חשמלי רך, מתאים ל-deep house', lvl: 0.5, att: 0.003, dec: 0.9, sus: 0.12, rel: 0.2, q: 0.5,
       lp: [6000, 2600, 0.5], osc: [['sine', 0, 0, 0.9], ['sine', 12, 3, 0.12]], fm: [[1, 1.6, 0.35], [14, 0.5, 0.05]] },
-    pad: { name: 'Pad', he: 'צליל ארוך ורך שממלא את הרקע', lvl: 0.26, att: 0.22, dec: 0.5, sus: 0.85, rel: 0.7, min: 0.45, q: 0.6,
+    pad: { name: 'Pad', he: 'צליל ארוך ורך שממלא את הרקע', lvl: 0.42, att: 0.22, dec: 0.5, sus: 0.85, rel: 0.7, min: 0.45, q: 0.6,
       lp: [1300, 1900, 0.5], osc: [['sawtooth', 0, -12, 0.45], ['sawtooth', 0, 12, 0.45], ['sine', -12, 0, 0.4]] },
-    pluck: { name: 'Pluck', he: 'צליל קצר ועגול, טוב למלודיה', lvl: 0.42, att: 0.002, dec: 0.15, sus: 0, rel: 0.06, len: 0.25, q: 2,
+    pluck: { name: 'Pluck', he: 'צליל קצר ועגול, טוב למלודיה', lvl: 1.84, att: 0.002, dec: 0.15, sus: 0, rel: 0.06, len: 0.25, q: 2,
       lp: [4400, 380, 0.08], osc: [['square', 0, 0, 0.45], ['sawtooth', 0, 6, 0.4]] },
-    organ: { name: 'Organ', he: 'אורגן עמוק, הרבה שירי האוס בנויים עליו', lvl: 0.36, att: 0.004, dec: 0.25, sus: 0.7, rel: 0.07, q: 0.6,
+    organ: { name: 'Organ', he: 'אורגן עמוק, הרבה שירי האוס בנויים עליו', lvl: 0.38, att: 0.004, dec: 0.25, sus: 0.7, rel: 0.07, q: 0.6,
       lp: [5200, 5200, 0.2], osc: [['sine', 0, 0, 0.8], ['sine', 12, 0, 0.5], ['sine', 19, 0, 0.28], ['triangle', 24, 0, 0.1]] },
     piano: { name: 'פסנתר', he: 'קרוב למה שניגנת', lvl: 0.5, att: 0.004, dec: 1.1, sus: 0, rel: 0.22, q: 0.6,
       lp: [4600, 1500, 0.4], osc: [['triangle', 0, 0, 0.9], ['sine', 12, 0, 0.3], ['sine', 24, 0, 0.08]] },
@@ -662,10 +719,25 @@ const AE = (() => {
   // iPhone: 'playback' ignores the silent switch; the microphone needs 'play-and-record'
   function session(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) {} }
   async function wake() {
-    const c = getCtx();
+    let c = getCtx();
     if (c.state !== 'running') { try { await c.resume(); } catch (e) {} }
+    // iPhone: after the background or the microphone a context can stay 'interrupted'. A new one works.
+    if (c.state !== 'running' && !P && !buf) { reset(); c = getCtx(); try { await c.resume(); } catch (e) {} }
     return c;
   }
+  /* Close the playback context; the next sound makes a new one. After the microphone, an iPhone can keep
+     the old context on the quiet earpiece route or silent, so recording ends with this. */
+  function reset() {
+    stop();
+    if (ctx) { try { ctx.close(); } catch (e) {} }
+    ctx = null; prev = null;
+  }
+  // back from the background: an iPhone context can look 'running' and stay silent, so start fresh
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (ctx && !P && !buf && Date.now() - hiddenAt > 1500) reset();
+  });
   function kick0() { const c = getCtx(); if (c.state !== 'running') { try { c.resume(); } catch (e) {} } return c; }
 
   /* buffers made once per sample rate: reverb tail, white noise, metallic noise for hats */
@@ -795,12 +867,15 @@ const AE = (() => {
     amp.gain.linearRampToValueAtTime(peak, t + S.att);
     amp.gain.setTargetAtTime(peak * S.sus, t + S.att, S.dec / 3);
     if (!held) amp.gain.setTargetAtTime(0, end, S.rel / 3);
-    for (const o of S.osc) {
+    S.osc.forEach((o, i) => {
       const os = c.createOscillator(), og = c.createGain();
       os.type = o[0]; os.frequency.value = f * Math.pow(2, o[1] / 12); os.detune.value = o[2]; og.gain.value = o[3];
-      os.connect(og); og.connect(lp); os.start(t); if (!held) os.stop(stopAt);
+      // each oscillator starts a little later (0 to 3 ms, fixed per note): all of them starting in phase
+      // made a sharp spike at every chord that the master limiter answered by turning everything down
+      const off = i ? (((midi * 37 + i * 101) % 17) / 17) * 0.003 : 0;
+      os.connect(og); og.connect(lp); os.start(t + off); if (!held) os.stop(stopAt);
       oscs.push(os);
-    }
+    });
     if (S.fm && oscs[0]) { // a second oscillator bends the pitch of the first very fast: bell-like electric piano
       for (const m of S.fm) {
         const mo = c.createOscillator(), mg = c.createGain();
@@ -928,8 +1003,8 @@ const AE = (() => {
   function levels(g, seg, t) {
     const set = (p, v, tc) => (t == null ? (p.value = v) : p.setTargetAtTime(v, t, tc));
     set(g.revSend.gain, seg.rev == null ? 0.14 : seg.rev, 0.05);
-    set(g.music.gain, seg.kick ? 0.5 : 0.8, 0.04); // without a kick the music can sit louder
-    set(g.drum.gain, 0.56 * (MIX.drums / 0.8), 0.04);
+    set(g.music.gain, seg.kick ? LV.music : LV.musicNoKick, 0.04); // without a kick the music can sit louder
+    set(g.drum.gain, LV.drum * (MIX.drums / 0.8), 0.04);
     set(g.bass.gain, 0.5 * (MIX.bass / 0.8), 0.04);
     set(g.drive.gain, 1 + 1.1 * MIX.loud, 0.05);
     for (const L of seg.layers) setChan(g, L, t);
@@ -1057,7 +1132,7 @@ const AE = (() => {
   }
 
   /* offline render of a whole timeline to stereo PCM, 8 bars at a time */
-  async function render(tl, onProg) {
+  async function render(tl, onProg, raw) { // raw: no normalizing (for level measurements)
     NT.prep(tl);
     const OC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     const sr = 44100, sd = 60 / tl.bpm / 4, tail = 3, total = tl.total, CH = 128;
@@ -1075,15 +1150,22 @@ const AE = (() => {
       if (onProg) onProg(b / total);
       await new Promise((res) => setTimeout(res, 0));
     }
+    // The parts went through the master limiter one by one, so where two parts overlap (a held note or a
+    // reverb tail over the start of the next part) the sum can go over full scale. A soft knee catches those
+    // few samples; otherwise they would set the normalizing and make the whole file quieter.
+    if (!raw) {
+      const T = 0.9, kn = (x) => { const a = Math.abs(x); return a <= T ? x : Math.sign(x) * (T + (1 - T) * Math.tanh((a - T) / (1 - T))); };
+      for (let i = 0; i < n; i++) { L[i] = kn(L[i]); R[i] = kn(R[i]); }
+    }
     let mx = 0;
     for (let i = 0; i < n; i++) { const v = Math.max(Math.abs(L[i]), Math.abs(R[i])); if (v > mx) mx = v; }
-    const k = mx > 0 ? 0.94 / mx : 1;
+    const k = raw ? 1 : mx > 0 ? 0.94 / mx : 1;
     for (let i = 0; i < n; i++) { L[i] *= k; R[i] *= k; }
     return { ch: [L, R], sr };
   }
 
   return {
-    SOUNDS, BASS, KITS, ctx: getCtx, wake, session, play, stop, playPCM, ping, noteOn, pos, render,
+    SOUNDS, BASS, KITS, LV, ctx: getCtx, wake, reset, session, play, stop, playPCM, ping, noteOn, pos, render,
     setMix: (m) => { MIX = m; },
     playing: () => !!P, pcmPlaying: () => !!buf,
     live: () => P,
@@ -1164,7 +1246,7 @@ AU.decodeFile = async function (file) {
 };
 
 const REC = (() => {
-  let stream = null, src = null, node = null, sink = null, chunks = [], len = 0, sr = 0, onLevel = null, modOK = false, active = false, wl = null;
+  let stream = null, src = null, node = null, sink = null, chunks = [], len = 0, sr = 0, onLevel = null, active = false, wl = null, rc = null, tapURL = null;
   const MAX = 240; // seconds
 
   function push(f) {
@@ -1175,25 +1257,29 @@ const REC = (() => {
   }
   function supported() { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
 
+  /* The recording has its own audio context, made fresh for each take and closed at the end.
+     The playback context is closed before and after, so an iPhone plays the take on the speaker again. */
   async function start(levelCb) {
     if (active) return;
-    AE.stop();
-    const c = await AE.wake();
+    AE.reset();
     AE.session('play-and-record');
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const c = (rc = new AC()); // made inside the tap, so the phone lets it run
+    try { c.resume(); } catch (e) {}
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
-    } catch (e) { AE.session('playback'); throw e; }
+    } catch (e) { closeRc(); AE.session('playback'); throw e; }
     if (c.state !== 'running') { try { await c.resume(); } catch (e) {} }
     src = c.createMediaStreamSource(stream);
     sink = c.createGain(); sink.gain.value = 0; sink.connect(c.destination);
     chunks = []; len = 0; sr = c.sampleRate; onLevel = levelCb; active = true;
     try {
       if (!c.audioWorklet) throw new Error('no worklet');
-      if (!modOK) {
+      if (!tapURL) {
         const code = 'class RecTap extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor("rec-tap",RecTap)';
-        const url = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
-        await c.audioWorklet.addModule(url); modOK = true;
+        tapURL = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
       }
+      await c.audioWorklet.addModule(tapURL); // once for each new context
       node = new AudioWorkletNode(c, 'rec-tap', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1 });
       node.port.onmessage = (e) => push(e.data);
     } catch (e) {
@@ -1205,6 +1291,7 @@ const REC = (() => {
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
   }
 
+  function closeRc() { if (rc) { try { rc.close(); } catch (e) {} } rc = null; }
   let done = null;
   function stop(auto) {
     if (!active) return null;
@@ -1214,7 +1301,9 @@ const REC = (() => {
     try { stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
     try { if (wl) wl.release(); } catch (e) {}
     wl = null; stream = src = node = sink = null;
+    closeRc();
     AE.session('playback');
+    AE.reset();
     const pcm = new Float32Array(len); let o = 0;
     for (const f of chunks) { pcm.set(f, o); o += f.length; }
     chunks = [];
@@ -1309,7 +1398,7 @@ function defaultProject() {
   hook.notes = { list: exampleNotes(), bars: 2, example: true };
   const d = new Date(Date.now() + 30 * 864e5), h = [hook.id];
   return {
-    v: 3, name: 'הטראק של חן', bpm: 124, created: Date.now(), stage: 1,
+    v: 4, name: 'הטראק של חן', bpm: 124, created: Date.now(), stage: 1,
     deadline: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'),
     parts: [hook, intro, chorus],
     song: [newSec('intro', 16, h), newSec('build', 8, h), newSec('drop', 16, h), newSec('break', 16, h, true),
@@ -1318,6 +1407,8 @@ function defaultProject() {
   };
 }
 /* brings a project saved by an older version up to date */
+function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function autoDeadline(pj) { if (!pj.dlSet) pj.deadline = ymd(new Date((pj.started || Date.now()) + 30 * 864e5)); }
 function migrate(pj) {
   pj.plan = pj.plan || {}; pj.lessons = pj.lessons || {};
   pj.mix = Object.assign({}, MIX0, pj.mix || {});
@@ -1338,7 +1429,13 @@ function migrate(pj) {
     s.end = s.end || {}; s.grad = !!s.grad;
   }
   if (!pj.stage) pj.stage = 1;
-  pj.v = 3;
+  // the month starts at the first take, unless she set the date herself (before v4: a date other than 30 days after creation)
+  if ((pj.v || 1) < 4 && pj.deadline && pj.created && pj.deadline !== ymd(new Date(pj.created + 30 * 864e5))) pj.dlSet = 1;
+  if (!pj.started) { const at = pj.parts.flatMap((p) => p.takes.map((t) => t.at)).filter(Boolean); if (at.length) pj.started = Math.min.apply(null, at); }
+  autoDeadline(pj);
+  // version 4 of the project (app 7): notes follow her tempo and the loop length changed; rebuild notes she did not edit
+  if ((pj.v || 1) < 4) pj._refit = true;
+  pj.v = 4;
   return pj;
 }
 const partById = (id) => PJ.parts.find((p) => p.id === id) || null;
@@ -1414,24 +1511,37 @@ function rebuildNotes(part, refit) {
   const n = part.notes;
   const f = NT.filterRaw(n.raw, n.sens);
   if (refit || !n.fit) n.fit = NT.estimateTempo(f, PJ.bpm);
-  if (refit || !n.bars) n.bars = NT.loopBars(NT.toGrid(f, n.fit.bpm, n.fit.off));
+  if (refit || !n.bars) n.bars = NT.loopBars(NT.grid(f, n.fit));
   // notes pushed before the start wrap to the end of the loop
-  n.list = NT.toGrid(f, n.fit.bpm, n.fit.off, true, n.bars * 4);
+  n.list = NT.grid(f, n.fit, n.bars * 4);
+  if (n.tr) for (const q of n.list) q.p = Math.max(21, Math.min(108, q.p + n.tr)); // her transposition stays
+  n.fit.avg = NT.follow(f, n.fit).bpm; // the tempo she held on average
   n.edited = false;
   delete n.example;
+}
+/* move an element up or down in semitones: its notes, its own bass line, and the notes rebuilt later */
+function transposePart(p, d) {
+  if (!d || !hasNotes(p)) return;
+  const mv = (q) => { q.p = Math.max(21, Math.min(108, q.p + d)); };
+  p.notes.list.forEach(mv);
+  if (p.bass && p.bass.custom) p.bass.custom.forEach(mv);
+  p.notes.tr = (p.notes.tr || 0) + d;
 }
 async function takePCM(id) {
   const ab = await DB.get('audio', id);
   return ab ? AU.unwav(ab) : null;
 }
-async function transcribe(part, onProg) {
-  const a = await takePCM(part.chosen);
+/* note detection runs in the background, one element at a time */
+const DET = { q: [] };
+async function transcribe(part, onProg, takeId) {
+  const id = takeId || part.chosen;
+  const a = await takePCM(id);
   if (!a) throw new Error('noaudio');
   onProg(0, 'load');
   await loadBP();
   const x = AU.to22k(a.pcm.subarray(0, Math.min(a.pcm.length, a.sr * 90)), a.sr);
   const raw = await window.BPLib.transcribe(x, (p) => onProg(p, 'run'));
-  part.notes = { raw: raw.map((n) => ({ t: +n.t.toFixed(3), d: +n.d.toFixed(3), p: n.p, a: +n.a.toFixed(3) })), sens: 0.5, take: part.chosen };
+  part.notes = { raw: raw.map((n) => ({ t: +n.t.toFixed(3), d: +n.d.toFixed(3), p: n.p, a: +n.a.toFixed(3) })), sens: 0.5, take: id };
   rebuildNotes(part, true);
   save();
 }
@@ -1490,16 +1600,23 @@ async function cloudInit() {
   const st = await DB.get('kv', 'cloud');
   if (st) Object.assign(CL.st, st);
   // on by default. "לא עכשיו" on the v5 card was not a choice to turn it off; "לכבות" in settings (offAt) is.
-  if (CL.st.on === null || (CL.st.on === false && !CL.st.offAt)) { CL.st.on = true; if (!CL.st.code) CL.st.code = newCode(); stSave(); }
+  const turnOn = () => { CL.st.on = true; if (!CL.st.code) CL.st.code = newCode(); stSave(); };
+  if (CL.st.on === false && !CL.st.offAt) turnOn();
+  else if (CL.st.on === null) {
+    document.addEventListener('pointerdown', () => { if (CL.st.on !== null) return; turnOn(); track('open', openInfo()); cloudSoon(3000); }, { once: true, capture: true });
+  }
   const q = await DB.get('kv', 'logq');
   if (Array.isArray(q)) CL.q = q.concat(CL.q);
+  // events that were sent before the app closed can still be in the saved queue: drop them
+  CL.q = CL.q.filter((e) => e[0] > (CL.st.sentTo || 0));
   window.addEventListener('error', (e) => track('err', { m: String(e.message).slice(0, 200), s: String(e.filename || '').split('/').pop() + ':' + e.lineno }));
   window.addEventListener('unhandledrejection', (e) => track('err', { m: String(e.reason && (e.reason.message || e.reason)).slice(0, 200), s: 'promise' }));
   window.addEventListener('online', () => cloudSync());
   document.addEventListener('visibilitychange', () => { track('vis', document.hidden ? 0 : 1); if (document.hidden) cloudSync(true); else cloudSoon(3000); });
-  track('open', { v: APP_VERSION, app: standalone() ? 1 : 0, w: innerWidth, h: innerHeight, ua: navigator.userAgent.slice(0, 160) });
+  track('open', openInfo());
   cloudSoon(4000);
 }
+const openInfo = () => ({ v: APP_VERSION, app: standalone() ? 1 : 0, w: innerWidth, h: innerHeight, ua: navigator.userAgent.slice(0, 160) });
 
 /* ---- the record of use ---- */
 let qT = 0;
@@ -1556,6 +1673,7 @@ function cloudSync(leaving) {
       if (CL.q.length) {
         const n = CL.q.length, s = JSON.stringify(CL.q.slice(0, n));
         await rt('PUT', '/log/' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6), s, leaving && s.length < 60000);
+        CL.st.sentTo = CL.q[n - 1][0]; stSave();
         CL.q.splice(0, n); DB.set('kv', 'logq', CL.q.slice());
       }
       if (CL.ver !== CL.sentVer) {
@@ -1631,7 +1749,7 @@ function vCloud() {
   if (!cloudReady()) return '';
   let h = '<div><div class="lab">גיבוי בענן</div><p class="sub" id="clStatus">' + cloudStatus() + '</p>';
   if (cloudOn()) {
-    h += '<div class="row wrap" style="margin-top:8px"><button class="btn sm" data-a="cloudNow">לגבות עכשיו</button><button class="btn sm" data-a="fbOpen">משהו לא עבד? לכתוב</button><button class="btn sm" data-a="cloudOff">לכבות</button></div>' +
+    h += '<div class="row wrap" style="margin-top:8px"><button class="btn sm" data-a="cloudNow">לגבות עכשיו</button><button class="btn sm" data-a="cloudOff">לכבות</button></div>' +
       '<p class="sub" style="margin-top:8px">קוד הגיבוי, לשחזור בטלפון אחר: <b class="ltr" style="user-select:all;-webkit-user-select:all;letter-spacing:.04em;white-space:nowrap">' + esc(CL.st.code.replace(/(.{4})(?=.)/g, '$1 ')) + '</b></p>';
   } else h += '<button class="btn sm" data-a="cloudYes" style="margin-top:8px">להפעיל גיבוי בענן</button>';
   h += '<button class="more" data-a="clRestore" aria-expanded="' + !!S.clRestore + '" style="margin-top:6px">' + ic(S.clRestore ? 'up' : 'down') + 'לשחזר מהענן</button>';
@@ -1642,9 +1760,15 @@ function vCloud() {
   }
   return h + '</div>';
 }
+/* on every screen: a way to write a request, a question or a problem in her own words */
+function fbLink() {
+  if (PREVIEW || !cloudReady()) return '';
+  return '<button class="more" data-a="fbOpen" style="align-self:center;margin:14px auto 4px;display:flex">בקשה, שאלה או משהו שלא עבד? לכתוב לנו</button>';
+}
 function vFeedback() {
-  return '<div class="box" role="dialog" aria-label="משהו לא עבד"><div class="row sp"><span class="h2">משהו לא עבד?</span><button class="ib sm" data-a="closeModal" aria-label="סגירה">' + ic('x') + '</button></div>' +
-    '<p class="sub">מה ניסית לעשות ומה קרה. ההודעה נשלחת עם מה שהיה על המסך.</p>' +
+  return '<div class="box" role="dialog" aria-label="בקשה או שאלה"><div class="row sp"><span class="h2">בקשה, שאלה או בעיה</span><button class="ib sm" data-a="closeModal" aria-label="סגירה">' + ic('x') + '</button></div>' +
+    '<p class="sub">לכתוב בחופשיות: מה רצית לעשות, מה חסר, מה לא ברור, מה לא עבד. ההודעה נשמרת יחד עם המסך שבו את נמצאת, ואנחנו עוברים עליה ומשפרים.</p>' +
+    (cloudOn() ? '' : '<p class="warn">הגיבוי בענן כבוי, אז ההודעה לא תגיע. <button class="btn sm" data-a="cloudYes">להפעיל גיבוי בענן</button></p>') +
     '<textarea id="fbText" rows="5" maxlength="2000" style="background:var(--raise);border:1px solid var(--line);border-radius:12px;padding:10px 12px;width:100%;resize:vertical"></textarea>' +
     '<button class="btn pri" data-a="fbSend">לשלוח</button></div>';
 }
@@ -1680,6 +1804,7 @@ const fic = (n) => ic(n, 'fill');
 const chip = (on, attrs, label, cls) => '<button class="chip' + (cls ? ' ' + cls : '') + (on ? ' on' : '') + '" ' + attrs + ' aria-pressed="' + !!on + '">' + label + '</button>';
 
 function daysLeft() {
+  autoDeadline(PJ); // until the first take, the month has not started
   const d = new Date(PJ.deadline + 'T00:00:00'), n = new Date();
   return Math.round((d - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5);
 }
@@ -1695,12 +1820,12 @@ function render() {
   const dl = daysLeft();
   $('#meta').innerHTML = '<span class="pill ltr"><b>' + PJ.bpm + '</b> BPM</span>' +
     '<span class="pill">' + (dl >= 0 ? 'נשארו <b>' + dl + '</b> ימים' : 'הדדליין עבר') + '</span>';
-  $('#view').innerHTML = S.tab === 'parts' ? vParts() : S.tab === 'song' ? vSong() : S.tab === 'learn' ? vLearn() : vPlan();
+  $('#view').innerHTML = (S.tab === 'parts' ? vParts() : S.tab === 'song' ? vSong() : S.tab === 'learn' ? vLearn() : vPlan()) + fbLink();
   $$('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
   const sc = $('#screen'), keep = $('#roll .scroll') ? $('#roll .scroll').scrollLeft : 0;
   const part = S.part && partById(S.part);
-  if (part) { sc.hidden = false; $('#screenIn').innerHTML = vPart(part); }
-  else if (S.lesson) { sc.hidden = false; $('#screenIn').innerHTML = vLesson(S.lesson); }
+  if (part) { sc.hidden = false; $('#screenIn').innerHTML = vPart(part) + fbLink(); }
+  else if (S.lesson) { sc.hidden = false; $('#screenIn').innerHTML = vLesson(S.lesson) + fbLink(); }
   else { sc.hidden = true; $('#screenIn').innerHTML = ''; }
   document.body.style.overflow = sc.hidden ? '' : 'hidden';
   $('#modal').innerHTML = S.modal === 'settings' ? vSettings() : S.modal === 'fb' ? vFeedback() : '';
@@ -1724,7 +1849,7 @@ function refreshLive() {
   if (S.play.kind === 'part') {
     const part = partById(S.play.id);
     if (!part) return;
-    L.tl.bpm = PJ.bpm; L.tl.segs = [partSeg(part)]; NT.prep(L.tl); L.man.cut = cutHz(part.mix.cut);
+    L.tl.bpm = PJ.bpm; L.tl.segs = [partSeg(part, soloOver())]; NT.prep(L.tl); L.man.cut = cutHz(part.mix.cut);
   } else if (S.play.kind === 'song') {
     const n = songTL();
     if (n.segs.length === L.tl.segs.length && n.segs.every((s, i) => s.bars === L.tl.segs[i].bars)) { L.tl.segs = n.segs; NT.prep(L.tl); }
@@ -1741,6 +1866,8 @@ function partStatus(p) {
   if (p.takes.length) h += '<span class="tag">' + (p.takes.length === 1 ? 'טייק אחד' : p.takes.length + ' טייקים') + '</span>';
   if (p.chosen) h += '<span class="tag gold">נבחר</span>';
   if (realNotes(p)) h += '<span class="tag mint">תווים</span>';
+  if (S.busy && S.busy.id === p.id) h += '<span class="tag acc">מזהה תווים…</span>';
+  else if (DET.q.includes(p.id)) h += '<span class="tag">בתור לזיהוי</span>';
   return h;
 }
 function vPath() {
@@ -1781,6 +1908,7 @@ function vParts() {
   else if (!DB.ok()) h += '<p class="hint">הדפדפן לא מאפשר שמירה כרגע (אולי גלישה פרטית). מה שתקליטי לא יישמר אחרי סגירה.</p>';
   else if (!alone) h += '<p class="hint"><b>כדאי להוסיף למסך הבית</b> (שיתוף, ואז "הוסף למסך הבית"). כך האפליקציה נפתחת במסך מלא וההקלטות נשמרות לאורך זמן.</p>';
   if (!PREVIEW) h += '<p class="sub">אין צליל? בדקי שהטלפון לא על שקט ושהווליום פתוח.</p>';
+  h += '<p class="sub ver" style="text-align:center;opacity:.7">גרסה ' + APP_VERSION + '</p>';
   return h;
 }
 function drawThumb(c, part) {
@@ -1803,7 +1931,7 @@ function drawThumb(c, part) {
 
 /* ---------- settings ---------- */
 function vSettings() {
-  return '<div class="box" role="dialog" aria-label="הגדרות"><div class="row sp"><span class="h2">הגדרות השיר</span><button class="ib sm" data-a="closeModal" aria-label="סגירה">' + ic('x') + '</button></div>' +
+  return '<div class="box" role="dialog" aria-label="הגדרות"><div class="row sp"><span class="h2">הגדרות השיר</span><span class="sub ver">גרסה ' + APP_VERSION + '</span><button class="ib sm" data-a="closeModal" aria-label="סגירה">' + ic('x') + '</button></div>' +
     '<div><div class="lab">שם השיר</div><input type="text" id="setName" data-c="setName" value="' + esc(PJ.name) + '" maxlength="40"></div>' +
     '<div><div class="lab">BPM (מהירות). האוס נמצא בדרך כלל בין 120 ל-128.</div><div class="stepper"><button class="ib sm" data-a="bpm" data-d="-1" aria-label="פחות">' + ic('left') + '</button><b id="bpmVal">' + PJ.bpm + '</b><button class="ib sm" data-a="bpm" data-d="1" aria-label="יותר">' + ic('right') + '</button></div></div>' +
     '<div><div class="lab">דדליין</div><input type="date" id="setDl" data-c="setDl" value="' + esc(PJ.deadline) + '"></div>' +
@@ -1861,13 +1989,14 @@ function afterEdit(part) {
   const u = $('[data-a="undo"]'); if (u) u.disabled = !S.undo.length;
 }
 function pushUndo(p) {
-  S.undo.push({ id: p.id, bass: onBass(p), custom: !!p.bass.custom, list: JSON.stringify(viewList(p), (k, v) => (k[0] === '_' ? undefined : v)) });
+  S.undo.push({ id: p.id, bass: onBass(p), custom: !!p.bass.custom, bars: p.notes.bars, list: JSON.stringify(viewList(p), (k, v) => (k[0] === '_' ? undefined : v)) });
   if (S.undo.length > 40) S.undo.shift();
 }
 function undo() {
   const u = S.undo.pop(), p = u && partById(u.id);
   if (!p) return;
   if (u.bass) p.bass.custom = u.custom ? JSON.parse(u.list) : null; else p.notes.list = JSON.parse(u.list);
+  if (u.bars) p.notes.bars = u.bars;
   S.sel = null; save(); refreshLive(); render();
 }
 
@@ -1910,7 +2039,9 @@ function vPart(p) {
   const n = p.notes, ok2 = !!p.chosen || hasGrid(p) || st2, bassL = hasGrid(p) && onBass(p);
   h += '<div class="step' + (ok2 ? '' : ' off') + '"><span class="n">2</span><span class="t">תווים</span></div><div class="card" id="notesCard">';
   if (busy) {
-    h += '<div class="h3" id="busyMsg">' + (busy.stage === 'load' ? 'טוען את מזהה התווים…' : 'מזהה תווים…') + '</div><div class="bar"><i id="busyBar" style="width:' + Math.round(busy.p * 100) + '%"></i></div><p class="sub">בפעם הראשונה זה לוקח קצת יותר. אפשר להשאיר את המסך פתוח.</p>';
+    h += '<div class="h3" id="busyMsg">' + (busy.stage === 'load' ? 'טוען את מזהה התווים…' : 'מזהה תווים…') + '</div><div class="bar"><i id="busyBar" style="width:' + Math.round(busy.p * 100) + '%"></i></div><p class="sub">זה רץ ברקע. אפשר להמשיך לעבוד או לצאת מהמסך, ותופיע הודעה כשהתווים מוכנים.</p>';
+  } else if (DET.q.includes(p.id)) {
+    h += '<p class="sub">הטייק בתור לזיהוי תווים. הזיהוי יתחיל כשהקודם יסתיים.</p>';
   } else if (!hasGrid(p)) {
     h += p.chosen ? '<p>האפליקציה מקשיבה לטייק שבחרת וכותבת את התווים שלו. אחר כך אפשר לתקן ידנית.</p><button class="btn pri" data-a="transcribe">' + ic('notes') + 'להפוך את הטייק לתווים</button>'
       : '<p class="sub">קודם בוחרים טייק בכוכב.</p>';
@@ -1918,7 +2049,8 @@ function vPart(p) {
   } else {
     if (n.example) h += '<p class="hint">אלה <b>תווי דוגמה</b>, כדי שיהיה מה לשמוע. כשתהפכי טייק שלך לתווים הם יוחלפו.</p>';
     else if (n.fit && !n.list.length) h += '<p class="warn">לא נמצאו תווים ברגישות הזו. פתחי "התאמה לקצב" והזיזי את "כמה תווים" לכיוון "יותר".</p>';
-    else if (n.fit && !n.edited) h += '<p class="sub">זוהו ' + n.list.length + ' תווים. ניגנת בערך ב-<span class="ltr">' + n.fit.bpm + ' BPM</span>, והם יושרו לרשת של 1/16.</p>';
+    else if (n.fit && !n.edited) h += '<p class="sub">זוהו ' + n.list.length + ' תווים. הם יושרו לרשת של 1/16, והרשת עוקבת אחרי שינויים קטנים בקצב שלך.</p>';
+    if (n.fit && !n.example) h += vTempo(n);
     if (st2) {
       const k = songKey();
       h += '<div class="chips">' + chip(S.mode === 'edit', 'data-a="mode" data-m="edit"', 'עריכה', 'acc') + (bassL ? '' : chip(S.mode === 'pads', 'data-a="mode" data-m="pads"', 'כפתורי אקורדים', 'acc')) + chip(S.mode === 'keys', 'data-a="mode" data-m="keys"', 'מקלדת', 'acc') + '</div>';
@@ -1927,7 +2059,7 @@ function vPart(p) {
     }
     h += '<div class="rollwrap" id="roll"><canvas class="keys" id="rollKeys"></canvas><div class="scroll"><canvas id="rollCv" data-a="rollTap"></canvas><i class="ph" id="rollPh"></i></div></div>';
     const pl = isPlaying('part', p.id);
-    h += '<div class="row wrap"><button class="btn sm mint" data-a="playPart">' + fic(pl ? 'stop' : 'play') + (pl ? 'עצירה' : 'לשמוע') + '</button>' +
+    h += '<div class="row wrap"><button class="btn sm mint" data-a="playPart">' + fic(pl ? 'stop' : 'play') + (pl ? 'עצירה' : 'לשמוע') + '</button>' + soloChip() +
       (st2 && S.mode !== 'edit' ? '<button class="btn sm' + (S.recLoop ? ' recon' : '') + '" data-a="recLoop" aria-pressed="' + !!S.recLoop + '">' + fic('dot') + (S.recLoop ? 'מקליטה' : 'הקלטה') + '</button>' : '') +
       '<button class="btn sm" data-a="undo"' + (S.undo.length ? '' : ' disabled') + '>' + ic('undo') + 'ביטול</button>' +
       '<button class="btn sm" data-a="zoom">' + (S.zoom ? 'להקטין' : 'להגדיל') + '</button>' +
@@ -1938,17 +2070,20 @@ function vPart(p) {
     else h += '<p class="sub">לחיצה על תו בוחרת אותו. לחיצה על משבצת ריקה מוסיפה תו. כל משבצת היא 1/16.</p>';
     if (bassL) h += '<p class="sub">' + (p.bass.custom ? 'זה קו בס שערכת בעצמך. ' : 'זה הבס שנגזר מהאקורדים. שינוי ראשון הופך אותו לקו בס משלך. ') + 'התווים של האלמנט מוצגים חיוורים ברקע.</p>';
     h += '<div class="fit"><label>אורך הלופ</label><div class="chips">' + [1, 2, 4, 8].map((b) => chip(n.bars === b, 'data-a="bars" data-b="' + b + '"', b)).join('') + '<span class="sub" style="align-self:center">תיבות</span></div></div>';
-    if (p.chosen && p.chosen !== n.take) h += '<button class="btn sm" data-a="transcribe" style="align-self:flex-start">' + (n.take ? 'תווים מהטייק שנבחר' : 'להחליף בתווים מהטייק') + '</button>';
+    if (n.bars < 16 && hasNotes(p)) h += '<div class="row wrap"><button class="btn sm" data-a="dupLoop">להכפיל את הלופ (' + n.bars * 2 + ' תיבות)</button></div><p class="sub">לופ קצר חוזר לבד בכל חלק בשיר. צריך יותר תיבות כדי לשנות משהו בחזרה (למשל סיום אחר)? מכפילים ועורכים את החצי השני.</p>';
+    if (p.chosen && p.chosen !== n.take && !(S.busy && S.busy.id === p.id)) h += '<button class="btn sm" data-a="transcribe" style="align-self:flex-start">' + (n.take ? 'תווים מהטייק שנבחר' : 'להחליף בתווים מהטייק') + '</button>';
+    if (!n.example) h += vTranspose(p);
     if (n.raw) {
-      h += '<button class="more" data-a="more" data-k="fit" aria-expanded="' + !!S.more.fit + '">' + ic(S.more.fit ? 'up' : 'down') + 'התאמה לקצב</button>';
+      h += '<button class="more" data-a="more" data-k="fit" aria-expanded="' + !!S.more.fit + '">' + ic(S.more.fit ? 'up' : 'down') + 'תיקון הזיהוי</button>';
       if (S.more.fit) {
-        h += '<div class="fit"><label>הטמפו שניגנת</label><div class="row wrap"><div class="stepper"><button class="ib sm" data-a="fitBpm" data-d="-0.5" aria-label="לאט יותר">' + ic('left') + '</button><b>' + n.fit.bpm + '</b><button class="ib sm" data-a="fitBpm" data-d="0.5" aria-label="מהר יותר">' + ic('right') + '</button></div>' +
+        h += '<div class="blk"><p class="sub">כאן מתקנים איך ההקלטה הפכה לתווים. כל שינוי בונה את התווים מחדש מההקלטה.</p>' +
+          '<div class="lab">הקצב שזוהה בהקלטה</div><p class="sub">אם התווים לא נופלים על הפעמות, הקצב שזוהה לא מדויק. ‎÷2 ו-×2 מתקנים זיהוי של חצי או כפול מהקצב.</p><div class="row wrap"><div class="stepper"><button class="ib sm" data-a="fitBpm" data-d="-0.5" aria-label="לאט יותר">' + ic('left') + '</button><b>' + n.fit.bpm + '</b><button class="ib sm" data-a="fitBpm" data-d="0.5" aria-label="מהר יותר">' + ic('right') + '</button></div>' +
           '<button class="btn sm ltr" data-a="fitMul" data-m="0.5">÷2</button><button class="btn sm ltr" data-a="fitMul" data-m="2">×2</button><button class="btn sm" data-a="fitAuto">זיהוי אוטומטי</button></div>' +
-          '<label>להזיז את התווים</label><div class="stepper"><button class="ib sm" data-a="fitOff" data-d="-1" aria-label="מוקדם יותר">' + ic('left') + '</button><span class="sub" style="direction:rtl">משבצת</span><button class="ib sm" data-a="fitOff" data-d="1" aria-label="מאוחר יותר">' + ic('right') + '</button></div>' +
-          '<label for="sens">כמה תווים</label><div><input type="range" id="sens" min="0" max="1" step="0.05" value="' + n.sens + '" data-c="sens" aria-label="רגישות הזיהוי"><div class="row sp sub"><span>פחות</span><span>יותר</span></div></div></div>';
+          '<div class="lab">להזיז את כל התווים</div><p class="sub">אם הכול יושב משבצת אחת מוקדם או מאוחר מדי.</p><div class="stepper"><button class="ib sm" data-a="fitOff" data-d="-1" aria-label="מוקדם יותר">' + ic('left') + '</button><span class="sub" style="direction:rtl">משבצת</span><button class="ib sm" data-a="fitOff" data-d="1" aria-label="מאוחר יותר">' + ic('right') + '</button></div>' +
+          '<label class="lab" for="sens">כמה תווים לזהות</label><p class="sub">פחות: רק הצלילים החזקים. יותר: גם צלילים חלשים, ולפעמים גם רעשים.</p><div><input type="range" id="sens" min="0" max="1" step="0.05" value="' + n.sens + '" data-c="sens" aria-label="רגישות הזיהוי"><div class="row sp sub"><span>פחות</span><span>יותר</span></div></div></div>';
       }
       if (S.pendingFit) h += '<div class="warn">השינוי בונה את התווים מחדש מההקלטה, והתיקונים הידניים יימחקו.<div class="row"><button class="btn sm" data-a="fitYes">לבנות מחדש</button><button class="btn sm" data-a="fitNo">לבטל</button></div></div>';
-      else if (n.fit && n.fit.conf < 0.55 && !n.edited) h += '<p class="hint">הקצב בהקלטה לא יציב מספיק לזיהוי בטוח. אם התווים לא יושבים טוב, נסי טייק קצר יותר (2 עד 4 תיבות) או תקני את הטמפו ב"התאמה לקצב".</p>';
+      else if (n.fit && n.fit.conf < 0.4 && !n.edited) h += '<p class="hint">הקצב בהקלטה לא יציב מספיק לזיהוי בטוח. אם התווים לא יושבים טוב, נסי טייק קצר יותר (2 עד 4 תיבות) או תקני את הקצב ב"תיקון הזיהוי".</p>';
     }
   }
   h += '</div>';
@@ -1958,7 +2093,7 @@ function vPart(p) {
   if (!hasNotes(p)) h += '<p class="sub">כשיהיו תווים, כאן הם יתנגנו בסאונד אלקטרוני מעל ביט.</p>';
   else {
     const m = p.mix, pl = isPlaying('part', p.id), mates = PJ.parts.filter((q) => q.id !== p.id && hasNotes(q));
-    h += '<div class="row"><button class="ib pri" style="width:64px;height:64px" data-a="playPart" aria-label="' + (pl ? 'עצירה' : 'נגן') + '">' + fic(pl ? 'stop' : 'play') + '</button><div class="grow"><div class="h3">' + esc(p.name) + ' בלופ</div><div class="sub ltr" style="text-align:right">' + PJ.bpm + ' BPM</div></div></div>' +
+    h += '<div class="row"><button class="ib pri" style="width:64px;height:64px" data-a="playPart" aria-label="' + (pl ? 'עצירה' : 'נגן') + '">' + fic(pl ? 'stop' : 'play') + '</button><div class="grow"><div class="h3">' + esc(p.name) + ' בלופ</div><div class="sub ltr" style="text-align:right">' + PJ.bpm + ' BPM</div></div>' + soloChip() + '</div>' +
       '<div><div class="lab">סאונד</div><div class="chips">' + Object.keys(AE.SOUNDS).map((k) => chip(p.sound === k, 'data-a="sound" data-k="' + k + '"', AE.SOUNDS[k].name, 'acc')).join('') + '</div><p class="sub" style="margin-top:6px">' + esc(AE.SOUNDS[p.sound].he) + '</p></div>' +
       '<div><div class="lab">שכבות</div><div class="chips">' + [['kick', 'Kick'], ['hat', 'Hats'], ['clap', 'Clap'], ['bass', 'בס'], ['side', 'Sidechain']].map((x) => chip(m[x[0]], 'data-a="mix" data-k="' + x[0] + '"', x[1])).join('') + '</div>' +
       '<p class="sub" id="mixTip" style="margin-top:6px">' + esc(TIP[S.tip || 'side']) + '</p></div>';
@@ -1971,9 +2106,12 @@ function vPart(p) {
       }
       h += '<div><div class="lab">לנגן יחד עם</div>' + (mates.length ? '<div class="chips">' + mates.map((q) => chip((p.with || []).indexOf(q.id) >= 0, 'data-a="with" data-id="' + q.id + '"', esc(q.name))).join('') + '</div><p class="sub" style="margin-top:6px">כך שומעים אם שני אלמנטים מתאימים זה לזה, לפני שמשבצים אותם בשיר.</p>'
         : '<p class="sub">כשיהיה עוד אלמנט עם תווים, אפשר יהיה לשמוע אותם יחד.</p>') + '</div>' +
-        '<div><div class="lab">התפקיד בשיר</div><div class="chips">' + chip(p.role !== 'melody', 'data-a="role" data-r="chords"', 'אקורדים') + chip(p.role === 'melody', 'data-a="role" data-r="melody"', 'מלודיה') + '</div><p class="sub" style="margin-top:6px">' + (p.role === 'melody' ? 'מלודיה: קו של צליל אחד, בדרך כלל גבוה. אין לה בס משלה.' : 'אקורדים: כמה צלילים יחד. מהם נגזר גם הבס.') + '</p></div>' +
-        '<div><label class="lab" for="vol">ווליום</label><input type="range" id="vol" min="0.2" max="1.2" step="0.01" value="' + p.vol + '" data-i="vol" data-c="saveEnd"></div>';
+        '<div><div class="lab">התפקיד בשיר</div><div class="chips">' + chip(p.role !== 'melody', 'data-a="role" data-r="chords"', 'אקורדים') + chip(p.role === 'melody', 'data-a="role" data-r="melody"', 'מלודיה') + '</div><p class="sub" style="margin-top:6px">' + (p.role === 'melody' ? 'מלודיה: קו של צליל אחד, בדרך כלל גבוה. אין לה בס משלה.' : 'אקורדים: כמה צלילים יחד. מהם נגזר גם הבס.') + '</p></div>';
     }
+    h += '<div><div class="lab">עוצמה</div>' +
+      '<label class="lab" for="vol">התווים של ' + esc(p.name) + '</label><input type="range" id="vol" min="0.2" max="1.6" step="0.01" value="' + p.vol + '" data-i="vol" data-c="saveEnd">' +
+      '<label class="lab" for="drv">הביט (תופים)</label><input type="range" id="drv" min="0" max="1.2" step="0.01" value="' + PJ.mix.drums + '" data-i="mixv" data-k="drums" data-c="saveEnd">' +
+      '<p class="sub">איך התווים יושבים מול הביט. העוצמה של הביט משותפת לכל השיר.</p></div>';
     if (stageOK(4)) {
       h += '<div><div class="lab">אפקטים</div><div class="chips">' + chip(p.fx.rev, 'data-a="fx" data-k="rev"', 'Reverb') + chip(p.fx.del, 'data-a="fx" data-k="del"', 'Delay') + '</div><p class="sub" style="margin-top:6px">Reverb: הדהוד, מרחיק את הצליל ונותן לו חלל. Delay: הד שחוזר בקצב השיר.</p></div>';
     }
@@ -1984,7 +2122,6 @@ function vPart(p) {
     }
   }
   h += '</div>';
-  if (cloudOn()) h += '<button class="more" data-a="fbOpen" style="align-self:center">משהו לא עבד כאן? לכתוב</button>';
   return h;
 }
 
@@ -2060,15 +2197,20 @@ function drawWave(c) {
 /* ---------- recording and takes ---------- */
 async function addTake(part, pcm, sr) {
   const t = AU.tidy(pcm, sr);
-  if (t.quiet || t.pcm.length < sr * 0.4) { toast('לא נקלט צליל. בדקי שהמיקרופון מאושר ונסי שוב.', 4000); return null; }
+  if (t.quiet || t.pcm.length < sr * 0.4) {
+    track('recEmpty', { p: part.id, sec: +(pcm.length / sr).toFixed(1), quiet: t.quiet ? 1 : 0 });
+    toast('לא נקלט צליל. בדקי שהמיקרופון מאושר ונסי שוב.', 4000); return null;
+  }
   part.n = (part.n || 0) + 1;
   const take = { id: uid(), n: part.n, at: Date.now(), dur: t.pcm.length / sr, sr, note: '', pk: AU.peaks(t.pcm, 56) };
   await DB.set('audio', take.id, AU.wav([t.pcm], sr));
   part.takes.unshift(take);
   if (part.takes.length === 1) part.chosen = take.id;
+  if (!PJ.started) { PJ.started = take.at; autoDeadline(PJ); }
   save();
   track('take', { p: part.id, id: take.id, dur: +take.dur.toFixed(1), sr });
   cloudSoon(3000);
+  autoDetect(part);
   return take;
 }
 async function startRec(part) {
@@ -2081,6 +2223,7 @@ async function startRec(part) {
     });
     REC.onAutoStop((out) => finishRec(out));
     S.rec = { part: part.id };
+    if (!PREVIEW) loadBP().catch(() => {}); // the note model loads while she plays
   } catch (e) {
     S.rec = null;
     track('micErr', { n: e && e.name, m: String(e && e.message).slice(0, 120) });
@@ -2222,6 +2365,44 @@ function fitChange(part, fn) {
   if (n.edited && !S.fitOK) { S.pendingFit = fn; render(); return; }
   fn(n); rebuildNotes(part, false); S.sel = null; S.undo = []; save(); refreshLive(); render();
 }
+
+/* The tempo: what she played, what the song plays, and a choice. The notes are kept in beats,
+   so the song tempo only changes how fast the loop plays, never which notes she played. */
+function vTempo(n) {
+  const mine = Math.round(n.fit.avg || n.fit.bpm), song = PJ.bpm, r = song / mine;
+  const opts = [mine].concat([110, 118, 124, 128].filter((v) => Math.abs(v - mine) > 3));
+  let h = '<div class="blk"><div class="lab">קצב</div><p class="sub">ניגנת בערך ב-<b class="ltr">' + mine + ' BPM</b>. השיר מתנגן ב-<b class="ltr">' + song + ' BPM</b>' +
+    (Math.abs(r - 1) < 0.04 ? ', כמעט כמו שניגנת.' : r > 1 ? ', אז הלופ נשמע מהר יותר ממה שניגנת (פי <span class="ltr">' + r.toFixed(2) + '</span>).' : ', אז הלופ נשמע לאט יותר ממה שניגנת.') + '</p>' +
+    '<div class="chips">' + opts.map((v) => chip(song === v, 'data-a="songBpm" data-v="' + v + '"', v === mine ? 'הקצב שלי (' + v + ')' : String(v))).join('') + '</div>' +
+    '<p class="sub">BPM הוא מספר הפעמות בדקה. יש קצב אחד לכל השיר. בהאוס הוא בדרך כלל בין 118 ל-128, ואפשר להתחיל בקצב שלך ולהעלות אחר כך.</p></div>';
+  return h;
+}
+/* Transposition: the whole element up or down, or into the key of another element */
+function vTranspose(p) {
+  if (!hasNotes(p)) return '';
+  const n = p.notes, k = NT.key(n.list), tr = n.tr || 0, open = S.more.tr;
+  let h = '<button class="more" data-a="more" data-k="tr" aria-expanded="' + !!open + '">' + ic(open ? 'up' : 'down') + 'סולם וטרנספוזיציה' + (tr ? ' <span class="ltr">(' + (tr > 0 ? '+' : '') + tr + ')</span>' : '') + '</button>';
+  if (!open) return h;
+  h += '<div class="blk"><p class="sub">טרנספוזיציה מזיזה את כל התווים של האלמנט באותו מספר חצאי טונים. זו אותה מנגינה, רק גבוהה או נמוכה יותר.</p>' +
+    (k ? '<p>הסולם של האלמנט: <b class="ltr">' + k.name + '</b> (' + k.he + ')' + (tr ? ', <span class="ltr">' + (tr > 0 ? '+' : '') + tr + '</span> חצאי טונים מהמקור' : '') + '.</p>' : '') +
+    '<div class="row wrap"><button class="btn sm" data-a="trans" data-d="-1">חצי טון למטה</button><button class="btn sm" data-a="trans" data-d="1">חצי טון למעלה</button>' +
+    (tr ? '<button class="btn sm" data-a="trans" data-d="' + -tr + '">לחזור למקור</button>' : '') + '</div>';
+  const others = PJ.parts.filter((q) => q.id !== p.id && realNotes(q));
+  if (k && others.length) {
+    h += '<div class="lab">להתאים לסולם של אלמנט אחר</div>';
+    for (const q of others) {
+      const kq = NT.key(q.notes.list), d = kq ? NT.keyShift(k, kq) : 0;
+      if (!kq) continue;
+      h += '<div class="row wrap"><span class="grow">' + esc(q.name) + ': <b class="ltr">' + kq.name + '</b> (' + kq.he + ')</span>' +
+        (d ? '<button class="btn sm" data-a="trans" data-d="' + d + '">להתאים <span class="ltr">(' + (d > 0 ? '+' : '') + d + ')</span></button>' : '<span class="sub">כבר באותו סולם</span>') + '</div>';
+    }
+    h += '<p class="sub">"אותו סולם" כולל גם את הסולם המקביל (למשל <span class="ltr">Em</span> ו-<span class="ltr">G</span>): אותם צלילים, ולכן הם נשמעים טוב ביחד.</p>';
+  }
+  return h + '</div>';
+}
+/* hear the notes alone, without drums and bass */
+const soloOver = () => (S.solo ? { kick: 0, hat: 0, clap: 0, bass: 0, side: 0 } : null);
+function soloChip() { return chip(!!S.solo, 'data-a="solo"', 'רק התווים, בלי ביט'); }
 
 /* 70-song.js */
 /* The structure of the track: sections in order, what plays in each, transitions, the mix, export. */
@@ -2578,7 +2759,7 @@ function vPlan() {
   const dl = daysLeft(), st = PJ.stage || 1;
   let n = 0, d = 0;
   PLAN.forEach((a) => a.forEach((it) => { n++; if (taskDone(it)) d++; }));
-  const end = new Date(PJ.deadline + 'T23:59:59').getTime(), due = clamp(Math.floor((4 * (Date.now() - PJ.created)) / Math.max(1, end - PJ.created)) + 1, 1, 4);
+  const t0 = PJ.started || Date.now(), end = new Date(PJ.deadline + 'T23:59:59').getTime(), due = clamp(Math.floor((4 * (Date.now() - t0)) / Math.max(1, end - t0)) + 1, 1, 4);
   let h = '<div class="card"><div class="row sp"><div><div class="big">' + Math.max(0, dl) + '</div><div class="sub">ימים עד הדדליין</div></div><div style="text-align:left"><div class="h3">' + d + ' מתוך ' + n + '</div><div class="sub">משימות</div></div></div>' +
     '<div class="bar acc"><i style="width:' + (d / n) * 100 + '%"></i></div>' +
     '<p class="sub">ארבעה שלבים, בערך שבוע לכל אחד.' + (due > st ? ' לפי התאריך כדאי להיות כבר בשלב ' + due + '.' : '') + '</p>' +
@@ -2605,17 +2786,24 @@ const stopSong = () => { if (isPlaying('song', 'song')) AE.stop(); };
 function playPartLoop(part) {
   if (isPlaying('part', part.id)) { AE.stop(); return; }
   const rec = S.recLoop;
-  AE.play(partTL(part), { man: { cut: cutHz(part.mix.cut) }, onPos: rollPos, onStop: playStopped });
+  AE.play(partTL(part, soloOver()), { man: { cut: cutHz(part.mix.cut) }, onPos: rollPos, onStop: playStopped });
   S.play = { kind: 'part', id: part.id }; S.recLoop = rec;
   render();
 }
+let takeLoading = null;
 async function playTake(id) {
+  if (takeLoading === id) return; // still loading: a second tap would only stop it
   if (isPlaying('take', id)) { AE.stop(); return; }
-  const a = await takePCM(id);
-  if (!a) { toast('ההקלטה לא נמצאה במכשיר'); return; }
-  AE.playPCM(a.pcm, a.sr, playStopped);
-  S.play = { kind: 'take', id };
-  render();
+  takeLoading = id;
+  try {
+    await AE.wake();
+    const a = await takePCM(id);
+    if (!a) { toast('ההקלטה לא נמצאה במכשיר'); return; }
+    AE.playPCM(a.pcm, a.sr, playStopped);
+    S.play = { kind: 'take', id };
+    track('playTake', { id, ctx: AE.ctx().state });
+    render();
+  } finally { takeLoading = null; }
 }
 function playLesson(id) {
   if (isPlaying('lesson', id)) { AE.stop(); return; }
@@ -2634,6 +2822,50 @@ function replay() {
   if (pl.kind === 'part') { const p = partById(pl.id); if (p) playPartLoop(p); }
   else if (pl.kind === 'song') playSong(0);
   else if (pl.kind === 'lesson') playLesson(pl.id);
+}
+/* Note detection in the background. It starts by itself after a take is saved (or a take gets the star),
+   unless she already edited the notes: those are replaced only when she asks. */
+function autoDetect(p) {
+  const n = p.notes;
+  if (!p.chosen || (n && n.edited && !n.example)) return;
+  if (n && n.raw && n.take === p.chosen) return;
+  detect(p);
+}
+function detect(p) {
+  if (!p || !p.chosen || (S.busy && S.busy.id === p.id) || DET.q.includes(p.id)) return;
+  DET.q.push(p.id); render(); detNext();
+}
+async function detNext() {
+  if (S.busy || !DET.q.length) return;
+  const p = partById(DET.q.shift());
+  if (!p || !p.chosen) { detNext(); return; }
+  const take = p.chosen, t0 = Date.now();
+  S.busy = { id: p.id, p: 0, stage: 'load' };
+  if (S.part === p.id) S.sel = null;
+  render();
+  try {
+    await transcribe(p, (v, stage) => {
+      if (!S.busy) return;
+      S.busy.p = v; S.busy.stage = stage;
+      const b = $('#busyBar'), m = $('#busyMsg');
+      if (b) b.style.width = Math.round(v * 100) + '%';
+      if (m) m.textContent = stage === 'load' ? 'טוען את מזהה התווים…' : 'מזהה תווים… ' + Math.round(v * 100) + '%';
+    }, take);
+    if (S.part === p.id) { S.fitOK = false; S.undo = []; S.layer = 'notes'; }
+    p.bass.custom = null;
+    const n = p.notes;
+    track('tr', { p: p.id, take, ms: Date.now() - t0, raw: n.raw.length, n: n.list.length, bpm: n.fit && n.fit.bpm, avg: n.fit && n.fit.avg, conf: n.fit && +(+n.fit.conf).toFixed(2), bars: n.bars });
+    const where = S.part === p.id ? '' : ' של ' + p.name;
+    toast(n.list.length ? 'התווים' + where + ' מוכנים. עכשיו אפשר לשמוע אותם בהאוס.' : 'לא זוהו תווים' + where + '. נסי להעלות את "כמה תווים".', 3600);
+  } catch (err) {
+    console.error(err);
+    track('trErr', { p: p.id, ms: Date.now() - t0, m: String(err && err.message).slice(0, 160) });
+    toast(err && err.message === 'load' ? 'מזהה התווים לא נטען. בדקי את החיבור לרשת ונסי שוב.' : 'הזיהוי נכשל. נסי טייק קצר יותר.', 4000);
+  }
+  S.busy = null; save(); render();
+  if (isPlaying('part', p.id)) replay(); // she was listening: go on with the new notes
+  if (p.chosen && p.chosen !== take) autoDetect(p); // she starred another take meanwhile
+  detNext();
 }
 function openPart(id) {
   AE.stop();
@@ -2657,7 +2889,7 @@ const ACT = {
   allTools() { PJ.stage = 4; S.stageUp = null; save(); S.modal = null; render(); toast('כל הכלים פתוחים'); },
   settings() { S.modal = 'settings'; render(); },
   closeModal() { S.modal = null; render(); },
-  bpm(el) { PJ.bpm = clamp(PJ.bpm + +el.dataset.d, 100, 140); save(); const pl = S.play; render(); if (pl) replay(); },
+  bpm(el) { PJ.bpm = clamp(PJ.bpm + +el.dataset.d, 80, 140); save(); const pl = S.play; render(); if (pl) replay(); },
   backup() { doBackup(); },
   reset(el, e, prev) {
     if (prev !== 'reset') { S.del = 'reset'; render(); return; }
@@ -2694,7 +2926,20 @@ const ACT = {
     if (REC.active()) finishRec(REC.stop()); else startRec(p);
   },
   playTake(el) { playTake(el.dataset.id); },
-  star(el) { const p = curPart(); p.chosen = p.chosen === el.dataset.id ? null : el.dataset.id; save(); render(); },
+  star(el) { const p = curPart(); p.chosen = p.chosen === el.dataset.id ? null : el.dataset.id; save(); render(); if (p.chosen) autoDetect(p); },
+  solo() { S.solo = !S.solo; refreshLive(); render(); },
+  dupLoop() {
+    const p = curPart(), n = p.notes, L = n.bars * 4;
+    if (n.bars >= 16) return;
+    pushUndo(p);
+    const keep = n.list.filter((q) => q.b < L);
+    n.list = keep.concat(keep.map((q) => Object.assign({}, q, { b: q.b + L }))).map((q) => { const c = Object.assign({}, q); delete c._hot; return c; });
+    if (p.bass.custom) { const kb = p.bass.custom.filter((q) => q.b < L); p.bass.custom = kb.concat(kb.map((q) => Object.assign({}, q, { b: q.b + L }))); }
+    n.bars *= 2; n.edited = true; delete n.example; S.sel = null;
+    save(); refreshLive(); render(); toast('הלופ הוכפל ל-' + n.bars + ' תיבות. אפשר לשנות את החזרה השנייה.', 3200);
+  },
+  songBpm(el) { PJ.bpm = clamp(+el.dataset.v, 80, 140); save(); const pl = S.play; render(); if (pl) replay(); },
+  trans(el) { const p = curPart(); transposePart(p, +el.dataset.d); save(); refreshLive(); render(); },
   delTake(el, e, prev) {
     const p = curPart(), id = el.dataset.id;
     if (prev !== id) { S.del = id; render(); return; }
@@ -2703,31 +2948,7 @@ const ACT = {
     if (p.chosen === id) p.chosen = null;
     DB.del('audio', id); save(); render();
   },
-  async transcribe() {
-    const p = curPart();
-    if (!p || !p.chosen || S.busy) return;
-    AE.stop();
-    S.busy = { id: p.id, p: 0, stage: 'load' }; S.sel = null; render();
-    const t0 = Date.now();
-    try {
-      await transcribe(p, (v, stage) => {
-        if (!S.busy) return;
-        S.busy.p = v; S.busy.stage = stage;
-        const b = $('#busyBar'), m = $('#busyMsg');
-        if (b) b.style.width = Math.round(v * 100) + '%';
-        if (m) m.textContent = stage === 'load' ? 'טוען את מזהה התווים…' : 'מזהה תווים… ' + Math.round(v * 100) + '%';
-      });
-      S.fitOK = false; S.undo = []; S.layer = 'notes'; p.bass.custom = null;
-      const n = p.notes;
-      track('tr', { p: p.id, take: p.chosen, ms: Date.now() - t0, raw: n.raw.length, n: n.list.length, bpm: n.fit && n.fit.bpm, conf: n.fit && +(+n.fit.conf).toFixed(2), bars: n.bars });
-      toast(p.notes.list.length ? 'התווים מוכנים. עכשיו אפשר לשמוע אותם בהאוס.' : 'לא זוהו תווים. נסי להעלות את "כמה תווים".', 3600);
-    } catch (err) {
-      console.error(err);
-      track('trErr', { p: p.id, ms: Date.now() - t0, m: String(err && err.message).slice(0, 160) });
-      toast(err && err.message === 'load' ? 'מזהה התווים לא נטען. בדקי את החיבור לרשת ונסי שוב.' : 'הזיהוי נכשל. נסי טייק קצר יותר.', 4000);
-    }
-    S.busy = null; save(); render();
-  },
+  transcribe() { const p = curPart(); if (p) detect(p); },
   playHere() { const p = curPart(); p.notes = { list: [], bars: 2, played: true }; S.mode = 'keys'; S.layer = 'notes'; save(); render(); toNotes(); },
   mode(el) { S.mode = el.dataset.m; S.sel = null; if (S.mode === 'edit') S.recLoop = false; refreshLive(); render(); },
   layer(el) { S.layer = el.dataset.l; S.sel = null; S.kbOct = null; if (S.layer === 'bass' && S.mode === 'pads') S.mode = 'edit'; render(); },
@@ -2863,17 +3084,25 @@ const CHG = {
   sens(el) { const v = +el.value; fitChange(curPart(), (n) => { n.sens = v; }); },
   saveEnd() { save(); },
   setName(el) { PJ.name = el.value.trim() || PJ.name; save(); $('#title').textContent = PJ.name; },
-  setDl(el) { if (el.value) { PJ.deadline = el.value; save(); render(); } },
+  setDl(el) { if (el.value) { PJ.deadline = el.value; PJ.dlSet = 1; save(); render(); } },
   restore(el) { const f = el.files && el.files[0]; if (f) doRestore(f); },
 };
 
 async function init() {
   await DB.open();
-  PJ = migrate((await DB.get('kv', 'project')) || defaultProject());
+  const saved = await DB.get('kv', 'project');
+  PJ = migrate(saved || defaultProject());
+  if (PJ._refit) {
+    for (const p of PJ.parts) if (p.notes && p.notes.raw && p.notes.fit && !p.notes.edited) rebuildNotes(p, true);
+    delete PJ._refit; save();
+  }
   AE.setMix(PJ.mix);
   await cloudInit();
   stageCheck();
   render();
+  const seenV = await DB.get('kv', 'seenV');
+  if (saved && seenV !== APP_VERSION) toast('האפליקציה עודכנה לגרסה ' + APP_VERSION, 3500);
+  if (seenV !== APP_VERSION) DB.set('kv', 'seenV', APP_VERSION);
   document.addEventListener('click', (e) => {
     if (e.target.id === 'modal') { S.modal = null; S.del = null; render(); return; }
     const el = e.target.closest('[data-a]');

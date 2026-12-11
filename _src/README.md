@@ -26,3 +26,14 @@ A phone web app. Chen records piano takes, selects one, changes it to notes, hea
 - `firebase-rules.json`: the database rules (read and write only under a code of 20 characters or more).
 - `node tools/cloud.mjs pull <database URL> <code> <folder>`, then `node tools/cloud.mjs report <folder>`: her recordings as WAV files, the song, and a report of use and of her edits against the note detection.
 - `test/rtdb-mock.js` is a local stand-in for the database; `test/cloud-test.js` uses it.
+
+## Version 7 (11 Dec 2026), after the first real use
+- iPhone audio: a recording has its own audio context; the playback context is closed after recording and after the app comes back from the background (it stayed silent or on the earpiece until the app was restarted). A second tap on a take that is still loading does not stop it.
+- Note detection starts by itself after a take is saved or gets the star (unless she edited the notes), and runs in the background (`DET` queue in `99-main.js`).
+- Grid: `NT.follow` tracks small tempo changes in a take; `NT.grid` uses it. `NT.loopBars` cuts a last note on the first beat after the phrase. `NT.key` penalizes notes outside the key.
+- Tempo card (her tempo against the song tempo, with a choice), clearer "תיקון הזיהוי", transposition with "match the key of another element" (`NT.keyShift`, `notes.tr`), loop doubling, notes without the beat, volume of the notes and of the beat.
+- Levels: every sound sits about the same distance under the drums (`AE.LV`, each sound's `lvl`); `AE.render(tl, onProg, true)` gives raw levels for measuring. The WAV render has a soft knee for the overlap of its parts.
+- The month starts at the first take (`PJ.started`, `autoDeadline`), unless she set the date herself (`PJ.dlSet`).
+- Version label (home and settings) and a notice after an update. A message box ("בקשה, שאלה או משהו שלא עבד") at the bottom of every screen.
+- Cloud: a new phone starts to back up at its first tap; events already sent are not sent again (`st.sentTo`); the report tool drops duplicates.
+- `test/real-take-test.js` runs on her real project when `CHEN_FIXTURE` points to a pulled `project.json` (her data is not in the repo).

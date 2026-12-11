@@ -6,19 +6,23 @@ const AE = (() => {
   const cache = {};
   let onStop = null;
   let MIX = { drums: 0.8, bass: 0.8, loud: 0.3, kit: 'x0x', bsound: 'saw' };
+  // Bus levels: the music (her notes) against the drums. Each sound's lvl above is set so that all sounds sit
+  // about the same distance under the drums (loudest 10% of 50 ms windows, without normalizing): about 4 to 5 dB
+  // with the example hook and about 9 dB with her first take (11 Dec 2026). Before, her take with Stab was 27 dB under.
+  const LV = { music: 0.8, musicNoKick: 1.12, drum: 0.56 };
 
   const SOUNDS = {
-    stab: { name: 'Stab', he: 'מכה קצרה וחדה, הסאונד הקלאסי של אקורדים בהאוס', lvl: 0.34, att: 0.003, dec: 0.2, sus: 0, rel: 0.08, len: 0.3, q: 1.6,
+    stab: { name: 'Stab', he: 'מכה קצרה וחדה, הסאונד הקלאסי של אקורדים בהאוס', lvl: 1.6, att: 0.003, dec: 0.2, sus: 0, rel: 0.08, len: 0.3, q: 1.6,
       lp: [5600, 520, 0.11], osc: [['sawtooth', 0, -9, 0.5], ['sawtooth', 0, 9, 0.5], ['square', -12, 0, 0.22]] },
-    house: { name: 'House piano', he: 'פסנתר בהיר וקצבי, כמו בהאוס של שנות ה-90', lvl: 0.4, att: 0.003, dec: 0.7, sus: 0.05, rel: 0.16, q: 0.8,
+    house: { name: 'House piano', he: 'פסנתר בהיר וקצבי, כמו בהאוס של שנות ה-90', lvl: 0.78, att: 0.003, dec: 0.7, sus: 0.05, rel: 0.16, q: 0.8,
       lp: [7000, 1300, 0.22], osc: [['sawtooth', 0, 0, 0.5], ['square', 0, 4, 0.25], ['sine', 12, 0, 0.3]] },
     keys: { name: 'Keys', he: 'פסנתר חשמלי רך, מתאים ל-deep house', lvl: 0.5, att: 0.003, dec: 0.9, sus: 0.12, rel: 0.2, q: 0.5,
       lp: [6000, 2600, 0.5], osc: [['sine', 0, 0, 0.9], ['sine', 12, 3, 0.12]], fm: [[1, 1.6, 0.35], [14, 0.5, 0.05]] },
-    pad: { name: 'Pad', he: 'צליל ארוך ורך שממלא את הרקע', lvl: 0.26, att: 0.22, dec: 0.5, sus: 0.85, rel: 0.7, min: 0.45, q: 0.6,
+    pad: { name: 'Pad', he: 'צליל ארוך ורך שממלא את הרקע', lvl: 0.42, att: 0.22, dec: 0.5, sus: 0.85, rel: 0.7, min: 0.45, q: 0.6,
       lp: [1300, 1900, 0.5], osc: [['sawtooth', 0, -12, 0.45], ['sawtooth', 0, 12, 0.45], ['sine', -12, 0, 0.4]] },
-    pluck: { name: 'Pluck', he: 'צליל קצר ועגול, טוב למלודיה', lvl: 0.42, att: 0.002, dec: 0.15, sus: 0, rel: 0.06, len: 0.25, q: 2,
+    pluck: { name: 'Pluck', he: 'צליל קצר ועגול, טוב למלודיה', lvl: 1.84, att: 0.002, dec: 0.15, sus: 0, rel: 0.06, len: 0.25, q: 2,
       lp: [4400, 380, 0.08], osc: [['square', 0, 0, 0.45], ['sawtooth', 0, 6, 0.4]] },
-    organ: { name: 'Organ', he: 'אורגן עמוק, הרבה שירי האוס בנויים עליו', lvl: 0.36, att: 0.004, dec: 0.25, sus: 0.7, rel: 0.07, q: 0.6,
+    organ: { name: 'Organ', he: 'אורגן עמוק, הרבה שירי האוס בנויים עליו', lvl: 0.38, att: 0.004, dec: 0.25, sus: 0.7, rel: 0.07, q: 0.6,
       lp: [5200, 5200, 0.2], osc: [['sine', 0, 0, 0.8], ['sine', 12, 0, 0.5], ['sine', 19, 0, 0.28], ['triangle', 24, 0, 0.1]] },
     piano: { name: 'פסנתר', he: 'קרוב למה שניגנת', lvl: 0.5, att: 0.004, dec: 1.1, sus: 0, rel: 0.22, q: 0.6,
       lp: [4600, 1500, 0.4], osc: [['triangle', 0, 0, 0.9], ['sine', 12, 0, 0.3], ['sine', 24, 0, 0.08]] },
@@ -45,10 +49,25 @@ const AE = (() => {
   // iPhone: 'playback' ignores the silent switch; the microphone needs 'play-and-record'
   function session(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) {} }
   async function wake() {
-    const c = getCtx();
+    let c = getCtx();
     if (c.state !== 'running') { try { await c.resume(); } catch (e) {} }
+    // iPhone: after the background or the microphone a context can stay 'interrupted'. A new one works.
+    if (c.state !== 'running' && !P && !buf) { reset(); c = getCtx(); try { await c.resume(); } catch (e) {} }
     return c;
   }
+  /* Close the playback context; the next sound makes a new one. After the microphone, an iPhone can keep
+     the old context on the quiet earpiece route or silent, so recording ends with this. */
+  function reset() {
+    stop();
+    if (ctx) { try { ctx.close(); } catch (e) {} }
+    ctx = null; prev = null;
+  }
+  // back from the background: an iPhone context can look 'running' and stay silent, so start fresh
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (ctx && !P && !buf && Date.now() - hiddenAt > 1500) reset();
+  });
   function kick0() { const c = getCtx(); if (c.state !== 'running') { try { c.resume(); } catch (e) {} } return c; }
 
   /* buffers made once per sample rate: reverb tail, white noise, metallic noise for hats */
@@ -178,12 +197,15 @@ const AE = (() => {
     amp.gain.linearRampToValueAtTime(peak, t + S.att);
     amp.gain.setTargetAtTime(peak * S.sus, t + S.att, S.dec / 3);
     if (!held) amp.gain.setTargetAtTime(0, end, S.rel / 3);
-    for (const o of S.osc) {
+    S.osc.forEach((o, i) => {
       const os = c.createOscillator(), og = c.createGain();
       os.type = o[0]; os.frequency.value = f * Math.pow(2, o[1] / 12); os.detune.value = o[2]; og.gain.value = o[3];
-      os.connect(og); og.connect(lp); os.start(t); if (!held) os.stop(stopAt);
+      // each oscillator starts a little later (0 to 3 ms, fixed per note): all of them starting in phase
+      // made a sharp spike at every chord that the master limiter answered by turning everything down
+      const off = i ? (((midi * 37 + i * 101) % 17) / 17) * 0.003 : 0;
+      os.connect(og); og.connect(lp); os.start(t + off); if (!held) os.stop(stopAt);
       oscs.push(os);
-    }
+    });
     if (S.fm && oscs[0]) { // a second oscillator bends the pitch of the first very fast: bell-like electric piano
       for (const m of S.fm) {
         const mo = c.createOscillator(), mg = c.createGain();
@@ -311,8 +333,8 @@ const AE = (() => {
   function levels(g, seg, t) {
     const set = (p, v, tc) => (t == null ? (p.value = v) : p.setTargetAtTime(v, t, tc));
     set(g.revSend.gain, seg.rev == null ? 0.14 : seg.rev, 0.05);
-    set(g.music.gain, seg.kick ? 0.5 : 0.8, 0.04); // without a kick the music can sit louder
-    set(g.drum.gain, 0.56 * (MIX.drums / 0.8), 0.04);
+    set(g.music.gain, seg.kick ? LV.music : LV.musicNoKick, 0.04); // without a kick the music can sit louder
+    set(g.drum.gain, LV.drum * (MIX.drums / 0.8), 0.04);
     set(g.bass.gain, 0.5 * (MIX.bass / 0.8), 0.04);
     set(g.drive.gain, 1 + 1.1 * MIX.loud, 0.05);
     for (const L of seg.layers) setChan(g, L, t);
@@ -440,7 +462,7 @@ const AE = (() => {
   }
 
   /* offline render of a whole timeline to stereo PCM, 8 bars at a time */
-  async function render(tl, onProg) {
+  async function render(tl, onProg, raw) { // raw: no normalizing (for level measurements)
     NT.prep(tl);
     const OC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     const sr = 44100, sd = 60 / tl.bpm / 4, tail = 3, total = tl.total, CH = 128;
@@ -458,15 +480,22 @@ const AE = (() => {
       if (onProg) onProg(b / total);
       await new Promise((res) => setTimeout(res, 0));
     }
+    // The parts went through the master limiter one by one, so where two parts overlap (a held note or a
+    // reverb tail over the start of the next part) the sum can go over full scale. A soft knee catches those
+    // few samples; otherwise they would set the normalizing and make the whole file quieter.
+    if (!raw) {
+      const T = 0.9, kn = (x) => { const a = Math.abs(x); return a <= T ? x : Math.sign(x) * (T + (1 - T) * Math.tanh((a - T) / (1 - T))); };
+      for (let i = 0; i < n; i++) { L[i] = kn(L[i]); R[i] = kn(R[i]); }
+    }
     let mx = 0;
     for (let i = 0; i < n; i++) { const v = Math.max(Math.abs(L[i]), Math.abs(R[i])); if (v > mx) mx = v; }
-    const k = mx > 0 ? 0.94 / mx : 1;
+    const k = raw ? 1 : mx > 0 ? 0.94 / mx : 1;
     for (let i = 0; i < n; i++) { L[i] *= k; R[i] *= k; }
     return { ch: [L, R], sr };
   }
 
   return {
-    SOUNDS, BASS, KITS, ctx: getCtx, wake, session, play, stop, playPCM, ping, noteOn, pos, render,
+    SOUNDS, BASS, KITS, LV, ctx: getCtx, wake, reset, session, play, stop, playPCM, ping, noteOn, pos, render,
     setMix: (m) => { MIX = m; },
     playing: () => !!P, pcmPlaying: () => !!buf,
     live: () => P,

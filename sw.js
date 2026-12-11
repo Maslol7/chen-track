@@ -1,5 +1,5 @@
 /* offline copy of the app. New versions arrive on the next open. */
-const C = 'chen-house-6';
+const C = 'chen-house-7';
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(C).then((c) => c.addAll(['./', 'drums.js', 'bp.js', 'bp-model.js', 'tf.es2017.min.js', 'manifest.webmanifest', 'icon-192.png']).catch(() => {}))); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== C).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {

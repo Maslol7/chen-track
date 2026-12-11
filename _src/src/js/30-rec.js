@@ -72,7 +72,7 @@ AU.decodeFile = async function (file) {
 };
 
 const REC = (() => {
-  let stream = null, src = null, node = null, sink = null, chunks = [], len = 0, sr = 0, onLevel = null, modOK = false, active = false, wl = null;
+  let stream = null, src = null, node = null, sink = null, chunks = [], len = 0, sr = 0, onLevel = null, active = false, wl = null, rc = null, tapURL = null;
   const MAX = 240; // seconds
 
   function push(f) {
@@ -83,25 +83,29 @@ const REC = (() => {
   }
   function supported() { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
 
+  /* The recording has its own audio context, made fresh for each take and closed at the end.
+     The playback context is closed before and after, so an iPhone plays the take on the speaker again. */
   async function start(levelCb) {
     if (active) return;
-    AE.stop();
-    const c = await AE.wake();
+    AE.reset();
     AE.session('play-and-record');
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const c = (rc = new AC()); // made inside the tap, so the phone lets it run
+    try { c.resume(); } catch (e) {}
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
-    } catch (e) { AE.session('playback'); throw e; }
+    } catch (e) { closeRc(); AE.session('playback'); throw e; }
     if (c.state !== 'running') { try { await c.resume(); } catch (e) {} }
     src = c.createMediaStreamSource(stream);
     sink = c.createGain(); sink.gain.value = 0; sink.connect(c.destination);
     chunks = []; len = 0; sr = c.sampleRate; onLevel = levelCb; active = true;
     try {
       if (!c.audioWorklet) throw new Error('no worklet');
-      if (!modOK) {
+      if (!tapURL) {
         const code = 'class RecTap extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor("rec-tap",RecTap)';
-        const url = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
-        await c.audioWorklet.addModule(url); modOK = true;
+        tapURL = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
       }
+      await c.audioWorklet.addModule(tapURL); // once for each new context
       node = new AudioWorkletNode(c, 'rec-tap', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1 });
       node.port.onmessage = (e) => push(e.data);
     } catch (e) {
@@ -113,6 +117,7 @@ const REC = (() => {
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
   }
 
+  function closeRc() { if (rc) { try { rc.close(); } catch (e) {} } rc = null; }
   let done = null;
   function stop(auto) {
     if (!active) return null;
@@ -122,7 +127,9 @@ const REC = (() => {
     try { stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
     try { if (wl) wl.release(); } catch (e) {}
     wl = null; stream = src = node = sink = null;
+    closeRc();
     AE.session('playback');
+    AE.reset();
     const pcm = new Float32Array(len); let o = 0;
     for (const f of chunks) { pcm.set(f, o); o += f.length; }
     chunks = [];

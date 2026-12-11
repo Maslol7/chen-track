@@ -53,6 +53,9 @@ function pull(base, code, dir) {
   const ev = [];
   for (const k of Object.keys(log).sort()) { try { ev.push(...JSON.parse(log[k])); } catch (e) {} }
   ev.sort((a, b) => a[0] - b[0]);
+  // a batch can be sent twice when the app closes in the middle of a send: keep each event once
+  const seen = new Set();
+  for (let i = ev.length - 1; i >= 0; i--) { const k = JSON.stringify(ev[i]); if (seen.has(k)) ev.splice(i, 1); else seen.add(k); }
   fs.writeFileSync(path.join(dir, 'log.jsonl'), ev.map((e) => JSON.stringify(e)).join('\n') + '\n');
   fs.writeFileSync(path.join(dir, 'pulled.txt'), new Date().toISOString() + '\n');
   console.log(`pulled: ${Object.keys(takes).length} recordings (${got} new), ${ev.length} events, ${Object.keys(snaps).length} days of song snapshots`);
@@ -144,7 +147,8 @@ function report(dir) {
   if (pj) for (const p of pj.parts) {
     const n = p.notes || {};
     if (!n.raw || !n.fit || !n.list) continue;
-    const det = NT.toGrid(NT.filterRaw(n.raw, n.sens), n.fit.bpm, n.fit.off, true, n.bars * 4);
+    const det = NT.grid(NT.filterRaw(n.raw, n.sens), n.fit, n.bars * 4);
+    if (n.tr) for (const q of det) q.p += n.tr; // her transposition is not an edit
     const c = compare(det, n.list);
     P(`- ${p.name} (take ${n.take}): detected ${c.det}, now ${c.fin}. Kept ${c.kept} (${c.len} with another length), moved in time ${c.time}, octave fixed ${c.oct}, pitch fixed ${c.pitch}, deleted ${c.deleted}, added ${c.added}.`);
     if (c.det) P(`  precision ${(c.kept / c.det).toFixed(2)} (detected notes she kept as they were), recall ${c.fin ? (c.kept / c.fin).toFixed(2) : '-'} (her notes the model found as they are)`);

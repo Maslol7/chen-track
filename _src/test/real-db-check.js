@@ -30,14 +30,14 @@ const ok = (name, cond, extra) => { if (!cond) fails++; console.log((cond ? 'ok 
   try {
     const p = await phone(), ev = (f) => p.evaluate(f);
     ok('the build points at the real database', (await ev(() => CLOUD_URL)) === DB, DB);
+    await p.click('[data-tab="parts"]'); await sleep(300);
     code = await ev(() => CL.st.code);
     await p.waitForFunction(() => CL.st.last > 0 || CL.st.err, null, { timeout: 20000 });
     ok('first sync to Firebase', !(await ev(() => CL.st.err)) && (await ev(() => CL.st.last)) > 0, (await ev(() => CL.st.err)) || code);
     await p.click('.part .name'); await sleep(300);
     await p.click('[data-a="rec"]'); await sleep(12500); await p.click('[data-a="rec"]'); await sleep(800);
-    await p.click('[data-a="transcribe"]');
-    await p.waitForFunction(() => !S.busy, null, { timeout: 240000 });
-    await p.click('[data-a="fbOpen"]'); await sleep(150);
+    await p.waitForFunction(() => !S.busy && !DET.q.length && PJ.parts[0].notes.raw, null, { timeout: 240000 });
+    await p.click('#screenIn [data-a="fbOpen"]'); await sleep(150);
     await p.fill('#fbText', 'בדיקה מול Firebase');
     await p.click('[data-a="fbSend"]'); await sleep(200);
     await ev(() => cloudSync());
@@ -46,6 +46,7 @@ const ok = (name, cond, extra) => { if (!cond) fails++; console.log((cond ? 'ok 
     ok('no errors on phone A', p.errs.length === 0, p.errs.join(' | ').slice(0, 400));
 
     const q = await phone();
+    await q.click('[data-tab="parts"]'); await sleep(300);
     codeB = await q.evaluate(() => CL.st.code);
     await q.click('[data-a="settings"]'); await q.click('[data-a="clRestore"]');
     await q.fill('[data-i="clCode"]', code);

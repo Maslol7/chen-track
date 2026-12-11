@@ -7,17 +7,24 @@ const stopSong = () => { if (isPlaying('song', 'song')) AE.stop(); };
 function playPartLoop(part) {
   if (isPlaying('part', part.id)) { AE.stop(); return; }
   const rec = S.recLoop;
-  AE.play(partTL(part), { man: { cut: cutHz(part.mix.cut) }, onPos: rollPos, onStop: playStopped });
+  AE.play(partTL(part, soloOver()), { man: { cut: cutHz(part.mix.cut) }, onPos: rollPos, onStop: playStopped });
   S.play = { kind: 'part', id: part.id }; S.recLoop = rec;
   render();
 }
+let takeLoading = null;
 async function playTake(id) {
+  if (takeLoading === id) return; // still loading: a second tap would only stop it
   if (isPlaying('take', id)) { AE.stop(); return; }
-  const a = await takePCM(id);
-  if (!a) { toast('ההקלטה לא נמצאה במכשיר'); return; }
-  AE.playPCM(a.pcm, a.sr, playStopped);
-  S.play = { kind: 'take', id };
-  render();
+  takeLoading = id;
+  try {
+    await AE.wake();
+    const a = await takePCM(id);
+    if (!a) { toast('ההקלטה לא נמצאה במכשיר'); return; }
+    AE.playPCM(a.pcm, a.sr, playStopped);
+    S.play = { kind: 'take', id };
+    track('playTake', { id, ctx: AE.ctx().state });
+    render();
+  } finally { takeLoading = null; }
 }
 function playLesson(id) {
   if (isPlaying('lesson', id)) { AE.stop(); return; }
@@ -36,6 +43,50 @@ function replay() {
   if (pl.kind === 'part') { const p = partById(pl.id); if (p) playPartLoop(p); }
   else if (pl.kind === 'song') playSong(0);
   else if (pl.kind === 'lesson') playLesson(pl.id);
+}
+/* Note detection in the background. It starts by itself after a take is saved (or a take gets the star),
+   unless she already edited the notes: those are replaced only when she asks. */
+function autoDetect(p) {
+  const n = p.notes;
+  if (!p.chosen || (n && n.edited && !n.example)) return;
+  if (n && n.raw && n.take === p.chosen) return;
+  detect(p);
+}
+function detect(p) {
+  if (!p || !p.chosen || (S.busy && S.busy.id === p.id) || DET.q.includes(p.id)) return;
+  DET.q.push(p.id); render(); detNext();
+}
+async function detNext() {
+  if (S.busy || !DET.q.length) return;
+  const p = partById(DET.q.shift());
+  if (!p || !p.chosen) { detNext(); return; }
+  const take = p.chosen, t0 = Date.now();
+  S.busy = { id: p.id, p: 0, stage: 'load' };
+  if (S.part === p.id) S.sel = null;
+  render();
+  try {
+    await transcribe(p, (v, stage) => {
+      if (!S.busy) return;
+      S.busy.p = v; S.busy.stage = stage;
+      const b = $('#busyBar'), m = $('#busyMsg');
+      if (b) b.style.width = Math.round(v * 100) + '%';
+      if (m) m.textContent = stage === 'load' ? 'טוען את מזהה התווים…' : 'מזהה תווים… ' + Math.round(v * 100) + '%';
+    }, take);
+    if (S.part === p.id) { S.fitOK = false; S.undo = []; S.layer = 'notes'; }
+    p.bass.custom = null;
+    const n = p.notes;
+    track('tr', { p: p.id, take, ms: Date.now() - t0, raw: n.raw.length, n: n.list.length, bpm: n.fit && n.fit.bpm, avg: n.fit && n.fit.avg, conf: n.fit && +(+n.fit.conf).toFixed(2), bars: n.bars });
+    const where = S.part === p.id ? '' : ' של ' + p.name;
+    toast(n.list.length ? 'התווים' + where + ' מוכנים. עכשיו אפשר לשמוע אותם בהאוס.' : 'לא זוהו תווים' + where + '. נסי להעלות את "כמה תווים".', 3600);
+  } catch (err) {
+    console.error(err);
+    track('trErr', { p: p.id, ms: Date.now() - t0, m: String(err && err.message).slice(0, 160) });
+    toast(err && err.message === 'load' ? 'מזהה התווים לא נטען. בדקי את החיבור לרשת ונסי שוב.' : 'הזיהוי נכשל. נסי טייק קצר יותר.', 4000);
+  }
+  S.busy = null; save(); render();
+  if (isPlaying('part', p.id)) replay(); // she was listening: go on with the new notes
+  if (p.chosen && p.chosen !== take) autoDetect(p); // she starred another take meanwhile
+  detNext();
 }
 function openPart(id) {
   AE.stop();
@@ -59,7 +110,7 @@ const ACT = {
   allTools() { PJ.stage = 4; S.stageUp = null; save(); S.modal = null; render(); toast('כל הכלים פתוחים'); },
   settings() { S.modal = 'settings'; render(); },
   closeModal() { S.modal = null; render(); },
-  bpm(el) { PJ.bpm = clamp(PJ.bpm + +el.dataset.d, 100, 140); save(); const pl = S.play; render(); if (pl) replay(); },
+  bpm(el) { PJ.bpm = clamp(PJ.bpm + +el.dataset.d, 80, 140); save(); const pl = S.play; render(); if (pl) replay(); },
   backup() { doBackup(); },
   reset(el, e, prev) {
     if (prev !== 'reset') { S.del = 'reset'; render(); return; }
@@ -96,7 +147,20 @@ const ACT = {
     if (REC.active()) finishRec(REC.stop()); else startRec(p);
   },
   playTake(el) { playTake(el.dataset.id); },
-  star(el) { const p = curPart(); p.chosen = p.chosen === el.dataset.id ? null : el.dataset.id; save(); render(); },
+  star(el) { const p = curPart(); p.chosen = p.chosen === el.dataset.id ? null : el.dataset.id; save(); render(); if (p.chosen) autoDetect(p); },
+  solo() { S.solo = !S.solo; refreshLive(); render(); },
+  dupLoop() {
+    const p = curPart(), n = p.notes, L = n.bars * 4;
+    if (n.bars >= 16) return;
+    pushUndo(p);
+    const keep = n.list.filter((q) => q.b < L);
+    n.list = keep.concat(keep.map((q) => Object.assign({}, q, { b: q.b + L }))).map((q) => { const c = Object.assign({}, q); delete c._hot; return c; });
+    if (p.bass.custom) { const kb = p.bass.custom.filter((q) => q.b < L); p.bass.custom = kb.concat(kb.map((q) => Object.assign({}, q, { b: q.b + L }))); }
+    n.bars *= 2; n.edited = true; delete n.example; S.sel = null;
+    save(); refreshLive(); render(); toast('הלופ הוכפל ל-' + n.bars + ' תיבות. אפשר לשנות את החזרה השנייה.', 3200);
+  },
+  songBpm(el) { PJ.bpm = clamp(+el.dataset.v, 80, 140); save(); const pl = S.play; render(); if (pl) replay(); },
+  trans(el) { const p = curPart(); transposePart(p, +el.dataset.d); save(); refreshLive(); render(); },
   delTake(el, e, prev) {
     const p = curPart(), id = el.dataset.id;
     if (prev !== id) { S.del = id; render(); return; }
@@ -105,31 +169,7 @@ const ACT = {
     if (p.chosen === id) p.chosen = null;
     DB.del('audio', id); save(); render();
   },
-  async transcribe() {
-    const p = curPart();
-    if (!p || !p.chosen || S.busy) return;
-    AE.stop();
-    S.busy = { id: p.id, p: 0, stage: 'load' }; S.sel = null; render();
-    const t0 = Date.now();
-    try {
-      await transcribe(p, (v, stage) => {
-        if (!S.busy) return;
-        S.busy.p = v; S.busy.stage = stage;
-        const b = $('#busyBar'), m = $('#busyMsg');
-        if (b) b.style.width = Math.round(v * 100) + '%';
-        if (m) m.textContent = stage === 'load' ? 'טוען את מזהה התווים…' : 'מזהה תווים… ' + Math.round(v * 100) + '%';
-      });
-      S.fitOK = false; S.undo = []; S.layer = 'notes'; p.bass.custom = null;
-      const n = p.notes;
-      track('tr', { p: p.id, take: p.chosen, ms: Date.now() - t0, raw: n.raw.length, n: n.list.length, bpm: n.fit && n.fit.bpm, conf: n.fit && +(+n.fit.conf).toFixed(2), bars: n.bars });
-      toast(p.notes.list.length ? 'התווים מוכנים. עכשיו אפשר לשמוע אותם בהאוס.' : 'לא זוהו תווים. נסי להעלות את "כמה תווים".', 3600);
-    } catch (err) {
-      console.error(err);
-      track('trErr', { p: p.id, ms: Date.now() - t0, m: String(err && err.message).slice(0, 160) });
-      toast(err && err.message === 'load' ? 'מזהה התווים לא נטען. בדקי את החיבור לרשת ונסי שוב.' : 'הזיהוי נכשל. נסי טייק קצר יותר.', 4000);
-    }
-    S.busy = null; save(); render();
-  },
+  transcribe() { const p = curPart(); if (p) detect(p); },
   playHere() { const p = curPart(); p.notes = { list: [], bars: 2, played: true }; S.mode = 'keys'; S.layer = 'notes'; save(); render(); toNotes(); },
   mode(el) { S.mode = el.dataset.m; S.sel = null; if (S.mode === 'edit') S.recLoop = false; refreshLive(); render(); },
   layer(el) { S.layer = el.dataset.l; S.sel = null; S.kbOct = null; if (S.layer === 'bass' && S.mode === 'pads') S.mode = 'edit'; render(); },
@@ -265,17 +305,25 @@ const CHG = {
   sens(el) { const v = +el.value; fitChange(curPart(), (n) => { n.sens = v; }); },
   saveEnd() { save(); },
   setName(el) { PJ.name = el.value.trim() || PJ.name; save(); $('#title').textContent = PJ.name; },
-  setDl(el) { if (el.value) { PJ.deadline = el.value; save(); render(); } },
+  setDl(el) { if (el.value) { PJ.deadline = el.value; PJ.dlSet = 1; save(); render(); } },
   restore(el) { const f = el.files && el.files[0]; if (f) doRestore(f); },
 };
 
 async function init() {
   await DB.open();
-  PJ = migrate((await DB.get('kv', 'project')) || defaultProject());
+  const saved = await DB.get('kv', 'project');
+  PJ = migrate(saved || defaultProject());
+  if (PJ._refit) {
+    for (const p of PJ.parts) if (p.notes && p.notes.raw && p.notes.fit && !p.notes.edited) rebuildNotes(p, true);
+    delete PJ._refit; save();
+  }
   AE.setMix(PJ.mix);
   await cloudInit();
   stageCheck();
   render();
+  const seenV = await DB.get('kv', 'seenV');
+  if (saved && seenV !== APP_VERSION) toast('האפליקציה עודכנה לגרסה ' + APP_VERSION, 3500);
+  if (seenV !== APP_VERSION) DB.set('kv', 'seenV', APP_VERSION);
   document.addEventListener('click', (e) => {
     if (e.target.id === 'modal') { S.modal = null; S.del = null; render(); return; }
     const el = e.target.closest('[data-a]');

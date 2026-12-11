@@ -25,6 +25,7 @@ const fic = (n) => ic(n, 'fill');
 const chip = (on, attrs, label, cls) => '<button class="chip' + (cls ? ' ' + cls : '') + (on ? ' on' : '') + '" ' + attrs + ' aria-pressed="' + !!on + '">' + label + '</button>';
 
 function daysLeft() {
+  autoDeadline(PJ); // until the first take, the month has not started
   const d = new Date(PJ.deadline + 'T00:00:00'), n = new Date();
   return Math.round((d - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5);
 }
@@ -40,12 +41,12 @@ function render() {
   const dl = daysLeft();
   $('#meta').innerHTML = '<span class="pill ltr"><b>' + PJ.bpm + '</b> BPM</span>' +
     '<span class="pill">' + (dl >= 0 ? 'נשארו <b>' + dl + '</b> ימים' : 'הדדליין עבר') + '</span>';
-  $('#view').innerHTML = S.tab === 'parts' ? vParts() : S.tab === 'song' ? vSong() : S.tab === 'learn' ? vLearn() : vPlan();
+  $('#view').innerHTML = (S.tab === 'parts' ? vParts() : S.tab === 'song' ? vSong() : S.tab === 'learn' ? vLearn() : vPlan()) + fbLink();
   $$('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
   const sc = $('#screen'), keep = $('#roll .scroll') ? $('#roll .scroll').scrollLeft : 0;
   const part = S.part && partById(S.part);
-  if (part) { sc.hidden = false; $('#screenIn').innerHTML = vPart(part); }
-  else if (S.lesson) { sc.hidden = false; $('#screenIn').innerHTML = vLesson(S.lesson); }
+  if (part) { sc.hidden = false; $('#screenIn').innerHTML = vPart(part) + fbLink(); }
+  else if (S.lesson) { sc.hidden = false; $('#screenIn').innerHTML = vLesson(S.lesson) + fbLink(); }
   else { sc.hidden = true; $('#screenIn').innerHTML = ''; }
   document.body.style.overflow = sc.hidden ? '' : 'hidden';
   $('#modal').innerHTML = S.modal === 'settings' ? vSettings() : S.modal === 'fb' ? vFeedback() : '';
@@ -69,7 +70,7 @@ function refreshLive() {
   if (S.play.kind === 'part') {
     const part = partById(S.play.id);
     if (!part) return;
-    L.tl.bpm = PJ.bpm; L.tl.segs = [partSeg(part)]; NT.prep(L.tl); L.man.cut = cutHz(part.mix.cut);
+    L.tl.bpm = PJ.bpm; L.tl.segs = [partSeg(part, soloOver())]; NT.prep(L.tl); L.man.cut = cutHz(part.mix.cut);
   } else if (S.play.kind === 'song') {
     const n = songTL();
     if (n.segs.length === L.tl.segs.length && n.segs.every((s, i) => s.bars === L.tl.segs[i].bars)) { L.tl.segs = n.segs; NT.prep(L.tl); }
@@ -86,6 +87,8 @@ function partStatus(p) {
   if (p.takes.length) h += '<span class="tag">' + (p.takes.length === 1 ? 'טייק אחד' : p.takes.length + ' טייקים') + '</span>';
   if (p.chosen) h += '<span class="tag gold">נבחר</span>';
   if (realNotes(p)) h += '<span class="tag mint">תווים</span>';
+  if (S.busy && S.busy.id === p.id) h += '<span class="tag acc">מזהה תווים…</span>';
+  else if (DET.q.includes(p.id)) h += '<span class="tag">בתור לזיהוי</span>';
   return h;
 }
 function vPath() {
@@ -126,6 +129,7 @@ function vParts() {
   else if (!DB.ok()) h += '<p class="hint">הדפדפן לא מאפשר שמירה כרגע (אולי גלישה פרטית). מה שתקליטי לא יישמר אחרי סגירה.</p>';
   else if (!alone) h += '<p class="hint"><b>כדאי להוסיף למסך הבית</b> (שיתוף, ואז "הוסף למסך הבית"). כך האפליקציה נפתחת במסך מלא וההקלטות נשמרות לאורך זמן.</p>';
   if (!PREVIEW) h += '<p class="sub">אין צליל? בדקי שהטלפון לא על שקט ושהווליום פתוח.</p>';
+  h += '<p class="sub ver" style="text-align:center;opacity:.7">גרסה ' + APP_VERSION + '</p>';
   return h;
 }
 function drawThumb(c, part) {
@@ -148,7 +152,7 @@ function drawThumb(c, part) {
 
 /* ---------- settings ---------- */
 function vSettings() {
-  return '<div class="box" role="dialog" aria-label="הגדרות"><div class="row sp"><span class="h2">הגדרות השיר</span><button class="ib sm" data-a="closeModal" aria-label="סגירה">' + ic('x') + '</button></div>' +
+  return '<div class="box" role="dialog" aria-label="הגדרות"><div class="row sp"><span class="h2">הגדרות השיר</span><span class="sub ver">גרסה ' + APP_VERSION + '</span><button class="ib sm" data-a="closeModal" aria-label="סגירה">' + ic('x') + '</button></div>' +
     '<div><div class="lab">שם השיר</div><input type="text" id="setName" data-c="setName" value="' + esc(PJ.name) + '" maxlength="40"></div>' +
     '<div><div class="lab">BPM (מהירות). האוס נמצא בדרך כלל בין 120 ל-128.</div><div class="stepper"><button class="ib sm" data-a="bpm" data-d="-1" aria-label="פחות">' + ic('left') + '</button><b id="bpmVal">' + PJ.bpm + '</b><button class="ib sm" data-a="bpm" data-d="1" aria-label="יותר">' + ic('right') + '</button></div></div>' +
     '<div><div class="lab">דדליין</div><input type="date" id="setDl" data-c="setDl" value="' + esc(PJ.deadline) + '"></div>' +

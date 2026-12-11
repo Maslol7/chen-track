@@ -35,10 +35,43 @@ const ok = (name, cond, extra) => { if (!cond) fails++; console.log((cond ? 'ok 
   ok('stage 1 hides stage 2 tools', (await p.locator('[data-a="mode"],[data-a="bassPat"],[data-a="with"],[data-a="fx"]').count()) === 0);
   await p.click('[data-a="rec"]'); await sleep(12500); await p.click('[data-a="rec"]'); await sleep(1000);
   ok('take saved', (await ev(() => PJ.parts[0].takes.length)) === 1);
-  await p.click('[data-a="transcribe"]');
-  await p.waitForFunction(() => !S.busy, null, { timeout: 240000 });
-  const info = await ev(() => { const n = PJ.parts[0].notes; return { n: n.list.length, bpm: n.fit.bpm, bars: n.bars }; });
-  ok('notes from the take', info.n > 55 && Math.abs(info.bpm - 100) < 0.6 && info.bars === 4, JSON.stringify(info));
+  ok('detection starts by itself', await ev(() => !!(S.busy || DET.q.length)));
+  // a second tap while the take loads must not stop it
+  const tk = await ev(() => PJ.parts[0].takes[0].id);
+  await ev((id) => { ACT.playTake({ dataset: { id } }); ACT.playTake({ dataset: { id } }); }, tk); await sleep(400);
+  ok('take plays after recording, double tap safe', await ev((id) => isPlaying('take', id), tk));
+  await ev(() => AE.stop());
+  await p.waitForFunction(() => !S.busy && !DET.q.length && PJ.parts[0].notes.raw, null, { timeout: 240000 });
+  const info = await ev(() => { const n = PJ.parts[0].notes; return { n: n.list.length, bpm: n.fit.bpm, avg: n.fit.avg, bars: n.bars }; });
+  ok('notes from the take', info.n > 55 && Math.abs(info.bpm - 100) < 0.6 && Math.abs(info.avg - 100) < 1 && info.bars === 4, JSON.stringify(info));
+  ok('version shown', (await p.locator('#screenIn').innerText()).length > 0 && (await ev(() => document.body.innerText.includes('גרסה ' + APP_VERSION))));
+  ok('no message link without a cloud', (await p.locator('[data-a="fbOpen"]').count()) === 0);
+  // the tempo: hers or the song's
+  ok('tempo card', (await p.locator('[data-a="songBpm"]').count()) >= 2 && (await p.locator('#notesCard').innerText()).includes('ניגנת בערך'));
+  await p.click('[data-a="songBpm"][data-v="100"]'); await sleep(100);
+  ok('song tempo set to hers', (await ev(() => PJ.bpm)) === 100);
+  await p.click('[data-a="songBpm"][data-v="124"]'); await sleep(100);
+  // transposition
+  await p.click('[data-a="more"][data-k="tr"]'); await sleep(100);
+  const p0 = await ev(() => PJ.parts[0].notes.list.map((q) => q.p).join(','));
+  await p.click('[data-a="trans"][data-d="1"]'); await sleep(100);
+  const p1 = await ev(() => PJ.parts[0].notes.list.map((q) => q.p - 1).join(','));
+  ok('transpose up a semitone', p1 === p0 && (await ev(() => PJ.parts[0].notes.tr)) === 1);
+  await p.click('[data-a="trans"][data-d="-1"]'); await sleep(100);
+  ok('back to the original', (await ev(() => PJ.parts[0].notes.list.map((q) => q.p).join(','))) === p0 && !(await ev(() => PJ.parts[0].notes.tr)));
+  await p.click('[data-a="more"][data-k="tr"]'); await sleep(100);
+  // notes alone, without the beat
+  await p.click('[data-a="solo"]'); await sleep(100);
+  await p.click('[data-a="playPart"]'); await sleep(500);
+  ok('notes alone: no drums', await ev(() => { const L = AE.live(); return !!(S.solo && L && L.tl.segs[0].kick === 0 && L.tl.segs[0].hat === 0); }));
+  await p.click('[data-a="playPart"]'); await p.click('[data-a="solo"]'); await sleep(100);
+  // loop doubling, with undo
+  const b0 = await ev(() => PJ.parts[0].notes.bars), nl0 = await ev(() => PJ.parts[0].notes.list.filter((q) => q.b < PJ.parts[0].notes.bars * 4).length);
+  await p.click('[data-a="dupLoop"]'); await sleep(100);
+  ok('loop doubled', await ev(([b, n]) => PJ.parts[0].notes.bars === b * 2 && PJ.parts[0].notes.list.length === n * 2, [b0, nl0]));
+  await p.click('[data-a="undo"]'); await sleep(100);
+  ok('undo the doubling', await ev((b) => PJ.parts[0].notes.bars === b, b0));
+  ok('the month starts at the first take', await ev(() => PJ.started > 0 && daysLeft() === 30));
   await ev(() => document.querySelector('#roll').scrollIntoView({ block: 'center' })); await sleep(200);
   const box = await p.locator('#rollCv').boundingBox();
   const n0 = await ev(() => PJ.parts[0].notes.list.length);
@@ -170,8 +203,8 @@ const ok = (name, cond, extra) => { if (!cond) fails++; console.log((cond ? 'ok 
     await DB.set('kv', 'project', v1);
   });
   await p.reload(); await p.waitForSelector('.part'); await sleep(300);
-  const mg = await ev(() => ({ v: PJ.v, stage: PJ.stage, parts0: PJ.song[0].parts, soft: PJ.song[1].soft, role: PJ.parts[0].role, mix: !!PJ.mix }));
-  ok('version 1 project is migrated', mg.v === 3 && mg.stage === 1 && mg.parts0[0] === 'a' && mg.soft === true && mg.role === 'chords' && mg.mix, JSON.stringify(mg));
+  const mg = await ev(() => ({ v: PJ.v, dl: PJ.deadline, stage: PJ.stage, parts0: PJ.song[0].parts, soft: PJ.song[1].soft, role: PJ.parts[0].role, mix: !!PJ.mix }));
+  ok('version 1 project is migrated', mg.v === 4 && mg.dl === '2027-01-04' && mg.stage === 1 && mg.parts0[0] === 'a' && mg.soft === true && mg.role === 'chords' && mg.mix, JSON.stringify(mg));
   await p.click('[data-a="playPartHome"]'); await sleep(600);
   ok('migrated project plays', await ev(() => AE.playing()));
   console.log('ERRORS:', errs.length, 'FAILS:', fails);

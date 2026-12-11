@@ -18,8 +18,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await f.setInputFiles('input[data-c="importTake"]', path.join(__dirname, 'piano.wav'));
   await f.waitForFunction(() => PJ.parts[0].takes.length === 1, null, { timeout: 20000 });
   console.log('imported take dur', await f.evaluate(() => PJ.parts[0].takes[0].dur.toFixed(2)));
-  await f.click('[data-a="transcribe"]');
-  await f.waitForFunction(() => !S.busy, null, { timeout: 240000 });
+  await f.waitForFunction(() => !S.busy && !DET.q.length && PJ.parts[0].notes && PJ.parts[0].notes.raw, null, { timeout: 240000 }); // starts by itself
   console.log('cdn status (-1 = sandbox could not reach it, local copy used):', cdn);
   console.log('notes', await f.evaluate(() => JSON.stringify({ n: PJ.parts[0].notes && PJ.parts[0].notes.list.length, fit: PJ.parts[0].notes && PJ.parts[0].notes.fit, bars: PJ.parts[0].notes && PJ.parts[0].notes.bars })));
   await sleep(400);

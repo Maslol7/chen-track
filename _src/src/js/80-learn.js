@@ -217,7 +217,7 @@ function vPlan() {
   const dl = daysLeft(), st = PJ.stage || 1;
   let n = 0, d = 0;
   PLAN.forEach((a) => a.forEach((it) => { n++; if (taskDone(it)) d++; }));
-  const end = new Date(PJ.deadline + 'T23:59:59').getTime(), due = clamp(Math.floor((4 * (Date.now() - PJ.created)) / Math.max(1, end - PJ.created)) + 1, 1, 4);
+  const t0 = PJ.started || Date.now(), end = new Date(PJ.deadline + 'T23:59:59').getTime(), due = clamp(Math.floor((4 * (Date.now() - t0)) / Math.max(1, end - t0)) + 1, 1, 4);
   let h = '<div class="card"><div class="row sp"><div><div class="big">' + Math.max(0, dl) + '</div><div class="sub">ימים עד הדדליין</div></div><div style="text-align:left"><div class="h3">' + d + ' מתוך ' + n + '</div><div class="sub">משימות</div></div></div>' +
     '<div class="bar acc"><i style="width:' + (d / n) * 100 + '%"></i></div>' +
     '<p class="sub">ארבעה שלבים, בערך שבוע לכל אחד.' + (due > st ? ' לפי התאריך כדאי להיות כבר בשלב ' + due + '.' : '') + '</p>' +

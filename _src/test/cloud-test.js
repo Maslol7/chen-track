@@ -30,7 +30,10 @@ const dump = async () => (await fetch(DBURL + '/__dump')).json();
 
   // ---- phone A ----
   const p = await phone(), ev = (f, a) => p.evaluate(f, a);
-  ok('on by default, no question on the home screen', (await ev(() => CL.st.on)) === true && (await p.locator('[data-a="cloudYes"]').count()) === 0);
+  await sleep(1500);
+  ok('nothing before the first tap (a robot that opens the page leaves no folder)', (await ev(() => CL.st.on)) === null && JSON.stringify(await dump()) === '{}');
+  await p.click('[data-tab="parts"]'); await sleep(300);
+  ok('on after the first tap, no question on the home screen', (await ev(() => CL.st.on)) === true && (await p.locator('[data-a="cloudYes"]').count()) === 0);
   const code = await ev(() => CL.st.code);
   ok('own code of 24 characters', /^[a-z0-9]{24}$/.test(code), code);
   await p.waitForFunction(() => CL.st.last > 0, null, { timeout: 15000 });
@@ -41,8 +44,7 @@ const dump = async () => (await fetch(DBURL + '/__dump')).json();
 
   await p.click('.part .name'); await sleep(300);
   await p.click('[data-a="rec"]'); await sleep(12500); await p.click('[data-a="rec"]'); await sleep(1000);
-  await p.click('[data-a="transcribe"]');
-  await p.waitForFunction(() => !S.busy, null, { timeout: 240000 });
+  await p.waitForFunction(() => !S.busy && !DET.q.length && PJ.parts[0].notes.raw, null, { timeout: 240000 });
   const n0 = await ev(() => PJ.parts[0].notes.list.length);
   await ev(() => document.querySelector('#roll').scrollIntoView({ block: 'center' })); await sleep(200);
   const box = await p.locator('#rollCv').boundingBox();
@@ -60,7 +62,7 @@ const dump = async () => (await fetch(DBURL + '/__dump')).json();
   await p.click('[data-a="more"][data-k="tone"]'); await sleep(100);
   await ev(() => { const el = $('#cut'); el.value = 0.4; el.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(1400);
   // a message from the element screen
-  await p.click('[data-a="fbOpen"]'); await sleep(150);
+  await p.click('#screenIn [data-a="fbOpen"]'); await sleep(150);
   ok('message box opens over the element screen', await p.locator('#fbText').isVisible());
   await p.fill('#fbText', 'התו השלישי יצא אוקטבה גבוה מדי');
   await p.screenshot({ path: path.join(__dirname, 'shots/cloud-02-message.png') });
@@ -90,7 +92,7 @@ const dump = async () => (await fetch(DBURL + '/__dump')).json();
   const types = {}; for (const e of log) types[e[1]] = (types[e[1]] || 0) + 1;
   const acts = log.filter((e) => e[1] === 'a').map((e) => e[2].n);
   ok('log: start, actions, take, detection, roll edit, touches, slider, message, export', ['open', 'a', 'take', 'tr', 'ed', 'hits', 'i', 'msg', 'exp'].every((t) => types[t]), JSON.stringify(types));
-  ok('log: the buttons she pressed', ['rec', 'transcribe', 'note', 'mode', 'fbSend', 'expWav'].every((n) => acts.includes(n)));
+  ok('log: the buttons she pressed', ['rec', 'note', 'mode', 'fbSend', 'expWav'].every((n) => acts.includes(n)));
   const msg = log.find((e) => e[1] === 'msg')[2];
   ok('message has its screen', msg.text.includes('אוקטבה') && msg.ctx.part === pj.parts[0].id && msg.ctx.recent.length > 3);
   const tr = log.find((e) => e[1] === 'tr')[2];
@@ -98,6 +100,7 @@ const dump = async () => (await fetch(DBURL + '/__dump')).json();
 
   // ---- phone B: own code, off stays off, then restore with phone A's code ----
   const q = await phone(), evq = (f, a) => q.evaluate(f, a);
+  await q.click('[data-tab="parts"]'); await sleep(300);
   const codeB = await evq(() => CL.st.code);
   ok('second phone: its own code', /^[a-z0-9]{24}$/.test(codeB) && codeB !== code);
   await q.waitForFunction(() => CL.st.last > 0, null, { timeout: 15000 });

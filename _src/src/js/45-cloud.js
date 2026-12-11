@@ -42,16 +42,23 @@ async function cloudInit() {
   const st = await DB.get('kv', 'cloud');
   if (st) Object.assign(CL.st, st);
   // on by default. "לא עכשיו" on the v5 card was not a choice to turn it off; "לכבות" in settings (offAt) is.
-  if (CL.st.on === null || (CL.st.on === false && !CL.st.offAt)) { CL.st.on = true; if (!CL.st.code) CL.st.code = newCode(); stSave(); }
+  const turnOn = () => { CL.st.on = true; if (!CL.st.code) CL.st.code = newCode(); stSave(); };
+  if (CL.st.on === false && !CL.st.offAt) turnOn();
+  else if (CL.st.on === null) {
+    document.addEventListener('pointerdown', () => { if (CL.st.on !== null) return; turnOn(); track('open', openInfo()); cloudSoon(3000); }, { once: true, capture: true });
+  }
   const q = await DB.get('kv', 'logq');
   if (Array.isArray(q)) CL.q = q.concat(CL.q);
+  // events that were sent before the app closed can still be in the saved queue: drop them
+  CL.q = CL.q.filter((e) => e[0] > (CL.st.sentTo || 0));
   window.addEventListener('error', (e) => track('err', { m: String(e.message).slice(0, 200), s: String(e.filename || '').split('/').pop() + ':' + e.lineno }));
   window.addEventListener('unhandledrejection', (e) => track('err', { m: String(e.reason && (e.reason.message || e.reason)).slice(0, 200), s: 'promise' }));
   window.addEventListener('online', () => cloudSync());
   document.addEventListener('visibilitychange', () => { track('vis', document.hidden ? 0 : 1); if (document.hidden) cloudSync(true); else cloudSoon(3000); });
-  track('open', { v: APP_VERSION, app: standalone() ? 1 : 0, w: innerWidth, h: innerHeight, ua: navigator.userAgent.slice(0, 160) });
+  track('open', openInfo());
   cloudSoon(4000);
 }
+const openInfo = () => ({ v: APP_VERSION, app: standalone() ? 1 : 0, w: innerWidth, h: innerHeight, ua: navigator.userAgent.slice(0, 160) });
 
 /* ---- the record of use ---- */
 let qT = 0;
@@ -108,6 +115,7 @@ function cloudSync(leaving) {
       if (CL.q.length) {
         const n = CL.q.length, s = JSON.stringify(CL.q.slice(0, n));
         await rt('PUT', '/log/' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6), s, leaving && s.length < 60000);
+        CL.st.sentTo = CL.q[n - 1][0]; stSave();
         CL.q.splice(0, n); DB.set('kv', 'logq', CL.q.slice());
       }
       if (CL.ver !== CL.sentVer) {
@@ -183,7 +191,7 @@ function vCloud() {
   if (!cloudReady()) return '';
   let h = '<div><div class="lab">גיבוי בענן</div><p class="sub" id="clStatus">' + cloudStatus() + '</p>';
   if (cloudOn()) {
-    h += '<div class="row wrap" style="margin-top:8px"><button class="btn sm" data-a="cloudNow">לגבות עכשיו</button><button class="btn sm" data-a="fbOpen">משהו לא עבד? לכתוב</button><button class="btn sm" data-a="cloudOff">לכבות</button></div>' +
+    h += '<div class="row wrap" style="margin-top:8px"><button class="btn sm" data-a="cloudNow">לגבות עכשיו</button><button class="btn sm" data-a="cloudOff">לכבות</button></div>' +
       '<p class="sub" style="margin-top:8px">קוד הגיבוי, לשחזור בטלפון אחר: <b class="ltr" style="user-select:all;-webkit-user-select:all;letter-spacing:.04em;white-space:nowrap">' + esc(CL.st.code.replace(/(.{4})(?=.)/g, '$1 ')) + '</b></p>';
   } else h += '<button class="btn sm" data-a="cloudYes" style="margin-top:8px">להפעיל גיבוי בענן</button>';
   h += '<button class="more" data-a="clRestore" aria-expanded="' + !!S.clRestore + '" style="margin-top:6px">' + ic(S.clRestore ? 'up' : 'down') + 'לשחזר מהענן</button>';
@@ -194,9 +202,15 @@ function vCloud() {
   }
   return h + '</div>';
 }
+/* on every screen: a way to write a request, a question or a problem in her own words */
+function fbLink() {
+  if (PREVIEW || !cloudReady()) return '';
+  return '<button class="more" data-a="fbOpen" style="align-self:center;margin:14px auto 4px;display:flex">בקשה, שאלה או משהו שלא עבד? לכתוב לנו</button>';
+}
 function vFeedback() {
-  return '<div class="box" role="dialog" aria-label="משהו לא עבד"><div class="row sp"><span class="h2">משהו לא עבד?</span><button class="ib sm" data-a="closeModal" aria-label="סגירה">' + ic('x') + '</button></div>' +
-    '<p class="sub">מה ניסית לעשות ומה קרה. ההודעה נשלחת עם מה שהיה על המסך.</p>' +
+  return '<div class="box" role="dialog" aria-label="בקשה או שאלה"><div class="row sp"><span class="h2">בקשה, שאלה או בעיה</span><button class="ib sm" data-a="closeModal" aria-label="סגירה">' + ic('x') + '</button></div>' +
+    '<p class="sub">לכתוב בחופשיות: מה רצית לעשות, מה חסר, מה לא ברור, מה לא עבד. ההודעה נשמרת יחד עם המסך שבו את נמצאת, ואנחנו עוברים עליה ומשפרים.</p>' +
+    (cloudOn() ? '' : '<p class="warn">הגיבוי בענן כבוי, אז ההודעה לא תגיע. <button class="btn sm" data-a="cloudYes">להפעיל גיבוי בענן</button></p>') +
     '<textarea id="fbText" rows="5" maxlength="2000" style="background:var(--raise);border:1px solid var(--line);border-radius:12px;padding:10px 12px;width:100%;resize:vertical"></textarea>' +
     '<button class="btn pri" data-a="fbSend">לשלוח</button></div>';
 }
